@@ -43,7 +43,8 @@
       ],
       "members": [
         "WI-06",
-        "WI-07"
+        "WI-07",
+        "WI-21"
       ],
       "pullRequest": null
     },
@@ -75,6 +76,20 @@
       "members": [
         "WI-10",
         "WI-11"
+      ],
+      "pullRequest": null
+    },
+    {
+      "id": "PG-07",
+      "title": "Imported outcome signals and propensity scores",
+      "repository": "videofactsai/marketing-agents",
+      "step": 4,
+      "tier": "fast-follow",
+      "depends_on": [
+        "PG-03"
+      ],
+      "members": [
+        "WI-22"
       ],
       "pullRequest": null
     },
@@ -441,7 +456,8 @@
       "status": "planned",
       "delivery_group": "PG-03",
       "depends_on": [
-        "WI-04"
+        "WI-04",
+        "WI-21"
       ],
       "requirements": [
         "REQ-008"
@@ -1034,6 +1050,141 @@
           "kind": "manual",
           "requirements": [
             "REQ-024"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-21",
+      "title": "Account maps show each organization's people by role, with active status",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-21-account-maps-activity.md",
+      "tier": "mvp",
+      "status": "planned",
+      "delivery_group": "PG-03",
+      "depends_on": [
+        "WI-04",
+        "WI-05"
+      ],
+      "requirements": [
+        "REQ-025",
+        "REQ-026"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-21-T01",
+          "kind": "integration",
+          "requirements": [
+            "REQ-025"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-21-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-21-T02",
+          "kind": "unit",
+          "requirements": [
+            "REQ-025"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-21-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-21-T03",
+          "kind": "unit",
+          "requirements": [
+            "REQ-026"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-21-T03"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-21-T04",
+          "kind": "integration",
+          "requirements": [
+            "REQ-025",
+            "REQ-026"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-21-T04"
+          },
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-22",
+      "title": "Imported outcome signals rank organizations and people by a versioned propensity score",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-22-outcome-signals-propensity.md",
+      "tier": "fast-follow",
+      "status": "planned",
+      "delivery_group": "PG-07",
+      "depends_on": [
+        "WI-07",
+        "WI-21"
+      ],
+      "requirements": [
+        "REQ-027"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-22-T01",
+          "kind": "integration",
+          "requirements": [
+            "REQ-027"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-22-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-22-T02",
+          "kind": "unit",
+          "requirements": [
+            "REQ-027"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-22-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-22-T03",
+          "kind": "manual",
+          "requirements": [
+            "REQ-027"
           ],
           "path": null,
           "selector": null,

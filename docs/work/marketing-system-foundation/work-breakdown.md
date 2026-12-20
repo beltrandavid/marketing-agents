@@ -14,9 +14,10 @@ Each delivery group is the work proposed for one pull request in the named repos
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | mvp | PG-01: LLM-first repository bootstrap | videofactsai/marketing-agents | [WI-01](work-items/wi-01-llm-first-repository.md), [WI-02](work-items/wi-02-workspace-scaffold.md) | — | 2 in-progress |
 | 2 | mvp | PG-02: Core platform services | videofactsai/marketing-agents | [WI-03](work-items/wi-03-tenancy-contracts-entities.md), [WI-04](work-items/wi-04-consent-events-costs.md), [WI-05](work-items/wi-05-operator-console.md) | PG-01 | 3 planned |
-| 3 | mvp | PG-03: Prospect discovery end to end | videofactsai/marketing-agents | [WI-06](work-items/wi-06-discovery-pipeline.md), [WI-07](work-items/wi-07-scoring-review-export.md) | PG-02 | 2 planned |
+| 3 | mvp | PG-03: Prospect discovery end to end | videofactsai/marketing-agents | [WI-06](work-items/wi-06-discovery-pipeline.md), [WI-07](work-items/wi-07-scoring-review-export.md), [WI-21](work-items/wi-21-account-maps-activity.md) | PG-02 | 3 planned |
 | 3 | mvp | PG-04: Onboarding, gateway, and approvals | videofactsai/marketing-agents | [WI-08](work-items/wi-08-onboarding-agent.md), [WI-09](work-items/wi-09-gateway-approvals.md) | PG-02 | 2 planned |
 | 4 | mvp | PG-05: Outreach and inbound response | videofactsai/marketing-agents | [WI-10](work-items/wi-10-creative-compliance.md), [WI-11](work-items/wi-11-conversation-agent.md) | PG-03, PG-04 | 2 planned |
+| 4 | fast-follow | PG-07: Imported outcome signals and propensity scores | videofactsai/marketing-agents | [WI-22](work-items/wi-22-outcome-signals-propensity.md) | PG-03 | 1 planned |
 | 5 | mvp | PG-06: Measurement and weekly report | videofactsai/marketing-agents | [WI-12](work-items/wi-12-measurement-report.md) | PG-05 | 1 planned |
 
 Why each group has this shape:
@@ -26,6 +27,7 @@ Why each group has this shape:
 - **PG-03:** Demanding slice. Sources, crawler, research loop, scorer, evidence review, and export form one working capability on two unrelated tenants. Read the source registry's lawful-use rules, the model-output validation, and the scorer first.
 - **PG-04:** Demanding slice. The gateway and approval inbox are the safety boundary for every later send, and onboarding is the first agent to use approvals. Read the gateway's consent, budget, idempotency, and kill-switch paths first. Independent of PG-03, so the two can proceed in parallel.
 - **PG-05:** Demanding slice. Creative copy, compliance review, and the Conversation agent only produce value together, sending through the PG-04 gateway to prospects from PG-03. Read the single-owner-per-contact rule and the send path first.
+- **PG-07:** Fast-follow slice. The import, its review path, and the propensity scorer only work together, and real data waits on an export from Agent Negotiator, so it stays out of PG-03. Read the shrinkage rule and the unmatched-record path first.
 - **PG-06:** Routine slice that closes the loop. Tracking, conversion capture, score-bucket analysis, and the report depend on real touches from PG-05. Read the query-only rule for report numbers first.
 
 ## MVP
@@ -37,13 +39,20 @@ Why each group has this shape:
 | [WI-03](work-items/wi-03-tenancy-contracts-entities.md) | Tenants, shared contracts, and the entity store exist with provenance | planned | PG-02 | 2 | REQ-001, REQ-002, REQ-003 | WI-02 | unassigned |
 | [WI-04](work-items/wi-04-consent-events-costs.md) | Consent ledger, event log, durable workflows, and cost caps work | planned | PG-02 | 2 | REQ-004, REQ-005, REQ-015 | WI-03 | unassigned |
 | [WI-05](work-items/wi-05-operator-console.md) | Operators sign in and manage tenants in the console | planned | PG-02 | 2 | REQ-006 | WI-03 | unassigned |
-| [WI-06](work-items/wi-06-discovery-pipeline.md) | Discovery finds and researches candidates with cited evidence | planned | PG-03 | 3 | REQ-008 | WI-04 | unassigned |
+| [WI-06](work-items/wi-06-discovery-pipeline.md) | Discovery finds and researches candidates with cited evidence | planned | PG-03 | 3 | REQ-008 | WI-04, WI-21 | unassigned |
 | [WI-07](work-items/wi-07-scoring-review-export.md) | Prospects are scored, reviewed, and exported for two tenants | planned | PG-03 | 3 | REQ-008, REQ-009 | WI-06, WI-05 | unassigned |
 | [WI-08](work-items/wi-08-onboarding-agent.md) | Onboarding drafts a cited Business Profile for approval | planned | PG-04 | 3 | REQ-007 | WI-05, WI-04 | unassigned |
 | [WI-09](work-items/wi-09-gateway-approvals.md) | Action Gateway and approval inbox gate every external action | planned | PG-04 | 3 | REQ-010, REQ-011 | WI-04, WI-05 | unassigned |
+| [WI-21](work-items/wi-21-account-maps-activity.md) | Account maps show each organization's people by role, with active status | planned | PG-03 | 3 | REQ-025, REQ-026 | WI-04, WI-05 | unassigned |
 | [WI-10](work-items/wi-10-creative-compliance.md) | Outbound copy is grounded and passes compliance review | planned | PG-05 | 4 | REQ-013 | WI-07, WI-09 | unassigned |
 | [WI-11](work-items/wi-11-conversation-agent.md) | Conversation agent sends outreach and answers inquiries by email | planned | PG-05 | 4 | REQ-012 | WI-10 | unassigned |
 | [WI-12](work-items/wi-12-measurement-report.md) | Weekly report shows outcomes by score from queries | planned | PG-06 | 5 | REQ-014 | WI-11 | unassigned |
+
+## Fast-follow
+
+| Work item | Outcome | Status | Delivery group | Step | Requirements | Dependencies | Owner |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [WI-22](work-items/wi-22-outcome-signals-propensity.md) | Imported outcome signals rank organizations and people by a versioned propensity score | planned | PG-07 | 4 | REQ-027 | WI-07, WI-21 | unassigned |
 
 ## Future
 

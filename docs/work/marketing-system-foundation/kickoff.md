@@ -23,7 +23,7 @@ In scope:
 - An LLM-first repository: routed documentation, the version 3 contract with slice-based delivery groups, the context-handoff skill, and checks in CI.
 - Platform services: tenancy, shared contracts, entity store with provenance, consent and suppression ledger, event log, cost metering, operator console, Action Gateway, approval inbox with autonomy levels.
 - Agents: Onboarding, Prospect Discovery, Creative Studio (copy), Compliance Reviewer, Conversation (email), thin Analyst.
-- Two tenants from the start, both real: the wedding photography business (referral partners and inbound couples) and the owner's own marketing agency (B2B prospects: businesses that need marketing). A real car dealership follows as the third tenant once the first loop works.
+- Two tenants from the start, both real: the wedding photography business (referral partners and inbound couples) and the owner's own marketing agency (B2B prospects: businesses that need marketing). A real car dealership follows as the third tenant once the first loop works. The owner's car-negotiation product, Agent Negotiator, is a later tenant: it needs a reusable map of sales, marketing, and decision-maker contacts at US dealerships (REQ-025, REQ-026), a discount-likelihood ranking of dealerships and sales representatives built from its own negotiation results (REQ-027), and US car buyers reached through the consumer routes in the Product Vision.
 
 Out of scope here, recorded as deferred work: paid media, lifecycle and retention, presence and reputation, organic search and content, partnerships management, the Strategy and Research agents, funnel and experimentation, and sourcing named consumer lists beyond inbound capture. Also out of scope: SMS and phone, client self-serve login, billing.
 
@@ -177,11 +177,34 @@ Landing pages, forms, and experiment framework. Deferred; mapped to WI-19.
 
 Consumer AudienceSpecs producing named contacts from consented marketplaces, public requests answered on-platform, and postal data, beyond inbound capture. Deferred; mapped to WI-20.
 
+### REQ-025: Account maps show who holds which role at an organization
+
+- **Actor and trigger:** an operator, or an agent through a service, asks for the people at one organization or a set of related organizations, such as a dealer group and its rooftops.
+- **Preconditions:** discovery has written people, their roles, and their contact points for the tenant.
+- **Expected behavior:** a person can hold roles at several organizations over time. Each role keeps the title as found plus a normalized function, seniority, and decision role (decision maker, influencer, user, or unknown), with provenance. The tenant's AudienceSpec names the roles it targets and maps them to those generic fields, so shared code stays free of industry terms. Organizations link to each other with typed relationships, such as parent and franchise, and carry an address, a PostGIS point, and an open or closed status. The account map groups an organization's people by function and decision role and shows each contact point with its status.
+- **Failure behavior:** a role without a source is rejected. A title that does not map to the tenant's taxonomy keeps its raw title and an unknown function rather than a guess. Ambiguous person matches go to the review queue.
+- **Acceptance:** for a fixture dealer group with two rooftops, the account map lists every decision maker per rooftop and at group level, from one query and with no dealership-specific code.
+
+### REQ-026: Contacts, roles, and organizations show whether they are still active
+
+- **Actor and trigger:** discovery or a re-verification run records a new observation, or a send bounces.
+- **Expected behavior:** a role is active while a source has confirmed it within the tenant's freshness window, unknown once that window passes, and departed when a newer snapshot of the same source no longer lists the person or a source names a new employer. A contact point carries a deliverability status (unverified, valid, risky, invalid, or bounced) with when and how it was checked, separate from consent and suppression. An organization is open, closed, or unknown, from sources such as a licensing registry. Status changes are events. Status is computed by code, not by a model.
+- **Failure behavior:** a status never becomes active without a source observation inside the window. A departed role keeps its history.
+- **Acceptance:** with recorded fixtures, a person removed from a staff page becomes departed, a role past the window becomes unknown, and a bounced address stops counting as reachable.
+
+### REQ-027: Imported outcome signals produce a versioned propensity score
+
+- **Actor and trigger:** a tenant with its own outcome data, such as Agent Negotiator's negotiation results, imports it; an operator or agent ranks organizations or people by the tenant's propensity rubric, such as likelihood of a large discount.
+- **Preconditions:** the import names its source system and the external IDs that link each record to an organization or person.
+- **Expected behavior:** imports are validated, tenant-scoped, and kept with their source and import time. A deterministic, versioned scorer computes the tenant's propensity rubric from imported outcomes and from market signals that work before any outcome exists, shrinking small samples toward the organization's and its parent's averages. Each score stores its value, confidence, feature breakdown, and scorer version, beside any fit score on the same entity.
+- **Failure behavior:** records whose external IDs match nothing go to review and are not scored. An entity with too little data shows a low-confidence score rather than a confident one.
+- **Acceptance:** for a fixture import, the ranking is reproducible, a representative with one outcome does not outrank one with many similar outcomes, and every score shows the evidence behind it.
+
 ## Constraints and risks
 
 - **Legal and platform rules:** commercial email rules (CAN-SPAM, California Business and Professions Code 17529.4 on harvested addresses, CASL, GDPR where recipients are covered) and mailbox-provider sender requirements. These were drafted from model knowledge and must be verified before WI-09 and WI-11 rely on them.
 - **Deliverability:** outreach sends from separate verified domains with volume ramps; the client's main domain is never used for cold outreach.
-- **Privacy:** contact data stays tenant-scoped; no consumer data is bought; personal data stays out of logs and evidence.
+- **Privacy:** contact data stays tenant-scoped; no consumer data is bought; personal data stays out of logs and evidence. Business contact data about California residents has been covered by California's privacy law since the B2B exemption ended on 2023-01-01, so tenant contact maps must support notice and deletion; verify before outreach relies on it. Rankings of individual people use only observed behavior, with evidence shown.
 - **Cost:** model and data-vendor spend is capped per tenant and run. Data-vendor spend starts at a hard cap of $100 a month across all tenants.
 - **Security:** secrets server-side only; fetched content and inbound email are data, never instructions; agents have narrow tools.
 - **Accessibility:** the operator console meets keyboard and contrast basics; mobile layout is not required for an internal console.
@@ -200,3 +223,4 @@ None. Decided on 2026-12-20 (see the design's Decisions):
 - 2026-12-20: second tenant is the owner's own marketing agency, with a car dealership third; console hosting is Vercel; first-pass sending is for focusonyouphotography.com.
 - 2026-12-20: data-vendor cap set at $100 a month; REQ-012 now requires separate, warmed outreach domains for every tenant.
 - 2026-12-20: hosts and outreach sending stack approved by the owner.
+- 2026-12-20: added REQ-025 to REQ-027 for the Agent Negotiator tenant (account maps, active status, and imported propensity scores), from the owner's request and the design-fit review in the design's Decisions. The schema changes ship as a new migration in PG-03; REQ-027 ships in PG-07.

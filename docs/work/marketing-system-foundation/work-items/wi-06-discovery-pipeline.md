@@ -9,6 +9,7 @@ requirements: &id001
 - REQ-008
 depends_on:
 - WI-04
+- WI-21
 required_reading:
 - ../kickoff.md#req-008-discovery-finds-researches-and-scores-prospects-for-any-tenant
 - ../design.md#agent-runtime
@@ -51,7 +52,7 @@ Prospect Discovery agent; operators start runs. Owner unassigned.
 
 ## What
 
-Delivers REQ-008's discovery and research: run plan preview, source registry with lawful use and terms per adapter, crawler service, identity resolution before paid enrichment, bounded research loop on the Claude Agent SDK writing findings with sources. Detailed behavior follows the historical B2B specification.
+Delivers REQ-008's discovery and research: run plan preview, source registry with lawful use and terms per adapter, crawler service, identity resolution before paid enrichment, bounded research loop on the Claude Agent SDK writing findings with sources. People are written as Employment roles with status observations (WI-21). Detailed behavior follows the historical B2B specification.
 
 ## When
 

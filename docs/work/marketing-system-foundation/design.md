@@ -35,7 +35,7 @@ Agents run in the worker as bounded loops: one task, a fixed tool set, a step an
 
 ## Contracts and integration
 
-The shared objects and their owners are defined in the Product Vision's Shared contracts table. This initiative implements BusinessProfile, BrandVoice, AudienceSpec, Offer, Campaign, Organization, Person, ContactPoint, Lead, Consent, Event, ActionRequest, Asset, and ResearchFinding. Experiment, Order, and Customer wait for deferred work.
+The shared objects and their owners are defined in the Product Vision's Shared contracts table. This initiative implements BusinessProfile, BrandVoice, AudienceSpec, Offer, Campaign, Organization, Person, ContactPoint, Lead, Consent, Event, ActionRequest, Asset, and ResearchFinding, and, for account maps and propensity scores, Employment, OrganizationRelationship, Score, ExternalRef, and OutcomeSignal. Experiment, Order, and Customer wait for deferred work.
 
 Invariants every implementation keeps:
 
@@ -44,6 +44,27 @@ Invariants every implementation keeps:
 - Consent and Event are insert-only.
 - An ActionRequest has an idempotency key unique per tenant; executing it twice is impossible.
 - Events are named `<object>.<past-tense verb>`, for example `prospect.qualified`, `action.refused`, `touch.replied`.
+
+### Account maps, activity, and propensity scores
+
+PG-02's first migration gives a person one organization and a free-text title, organizations no location or status, contact points no deliverability, and a lead one score. PG-03 adds one new, additive migration (WI-21) rather than editing PG-02's. No data exists yet, so nothing is backfilled; `people.organization_id` and `people.role_title` stay until a later migration removes them, and new code reads roles only from Employment.
+
+| Object | Shape | Owner |
+| --- | --- | --- |
+| Employment | person, organization, raw title, function, seniority, decision role, status (active, unknown, departed), first seen, last verified, ended at, provenance | Discovery |
+| OrganizationRelationship | from organization, to organization, kind (for example `parent_of`, `franchise_of`), valid from and to, provenance | Discovery |
+| Organization additions | address, `geography(Point)`, status (open, closed, unknown), last verified | Discovery |
+| ContactPoint additions | deliverability status (unverified, valid, risky, invalid, bounced), last verified, verifier | Discovery; bounces recorded by the Gateway as events |
+| Score | entity type and ID, scorer name, scorer version, value, confidence, feature breakdown, computed at | Scoring service |
+| ExternalRef | source system, external ID, entity type and ID; unique per tenant and source system | Import service |
+| OutcomeSignal | append-only imported outcome: source system, external IDs, kind, amounts, occurred at, imported at, payload hash | Import service |
+
+- The entity review queue also accepts `person`, for name variants and one person at two organizations.
+- Function, seniority, and decision role are generic enums. The tenant's AudienceSpec maps its own role names, such as general sales manager or dealer principal, onto them.
+- Status is computed by code from observations and a per-tenant freshness window (REQ-026). Each change is an `employment.status_changed`, `contact_point.verified`, or `organization.status_changed` event.
+- A propensity scorer reads OutcomeSignal and market features and writes Score rows. The Lead score from WI-07 stays as it is; WI-07 also writes its fit score to Score so the two sit side by side.
+- Relationships are explicit edge tables, queried with joins and recursive CTEs. A graph database can be fed later as a read-only projection from the event log if path queries need it.
+- Agent Negotiator owns its operational dealership, representative, and negotiation records. It exports outcomes into OutcomeSignal through a validated file or API import, and its own `dealership_source_ref` can hold this system's organization IDs. The export format is agreed with that product's owners before WI-22 uses real data.
 
 ### Relation to the B2B lead generation specification
 
@@ -72,8 +93,9 @@ The owner asked for fewer, larger pull requests to ship quickly. Groups are ther
 - **PG-03** (discovery) and **PG-04** (onboarding, gateway, approvals) both depend only on PG-02 and can be built in parallel.
 - **PG-05** needs prospects from PG-03 and the gateway from PG-04.
 - **PG-06** needs real touches from PG-05.
+- **PG-07** (imported outcome signals and propensity scores) needs PG-03's entities and scorer. It is fast-follow because the first loop does not need it and its real data waits on an export from Agent Negotiator.
 
-That is six pull requests to the first working loop, against roughly twelve under the source contract's one-demanding-item rule.
+That is six pull requests to the first working loop, plus PG-07 as a fast-follow, against roughly twelve under the source contract's one-demanding-item rule.
 
 ## Decisions
 
@@ -85,3 +107,6 @@ That is six pull requests to the first working loop, against roughly twelve unde
 - **2026-12-20 — Hosting.** Console on Vercel, worker on Railway, Postgres 17 with PostGIS on Neon. Rationale: Vercel functions cap at 800 seconds and DBOS needs a long-lived process with a direct connection and LISTEN/NOTIFY; Railway runs an always-on container with room for headless Chromium; Neon supports PostGIS and preview branches. Alternatives: Fly.io or Render for the worker, Supabase or Railway Postgres for the database. Approved by the owner. Details in the infrastructure research source (currently found at [sources/2026-12-20-infrastructure-research.md](sources/2026-12-20-infrastructure-research.md)).
 - **2026-12-20 — Outreach sending.** Separate outreach domains per tenant via the Cloudflare Registrar and DNS APIs (Porkbun as fallback), low-cost mailboxes on them, and Instantly for warmup and sending, with replies pulled into the event log. Forward Email serves main domains only, since its terms require opted-in recipients; transactional providers ban cold outreach. Approved by the owner.
 - **2026-12-20 — Default autonomy.** As in the Product Vision table, approved by the owner on 2026-12-20.
+- **2026-12-20 — Account maps and activity ship in PG-03 as an added migration.** Source: the owner's choice after the Agent Negotiator design-fit review (currently found at [sources/2026-12-20-agent-negotiator-design-fit.md](sources/2026-12-20-agent-negotiator-design-fit.md)). Adds WI-21 to PG-03 and makes WI-06 depend on it. Alternatives: reopening PG-02 before merge (rejected, it would hold PG-02 up while no data exists), or waiting until Agent Negotiator is scheduled (rejected, discovery would write the thin shape first).
+- **2026-12-20 — Propensity scores come from imported outcomes, in a fast-follow group.** WI-22 in a new group PG-07. The tenant's own system keeps its outcome records and exports them; this system imports and scores them, keeping one writer per object. Alternative: computing the score inside Agent Negotiator and importing only the result, still possible through the same import if that product prefers it.
+- **2026-12-20 — No graph database.** The contact graph is a few hops deep at well under a million people, so Postgres edge tables suffice. Neo4j would add a second store to host, sync, and re-secure for tenant isolation, consent, and provenance. Apache AGE is not on Neon's supported extension list. Revisit if path queries or graph algorithms become a requirement.

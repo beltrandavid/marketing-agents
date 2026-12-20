@@ -44,13 +44,18 @@ delivery_groups:
     repository: videofactsai/marketing-agents
     depends_on: [PG-05]
     rationale: Routine slice that closes the loop. Tracking, conversion capture, score-bucket analysis, and the report depend on real touches from PG-05. Read the query-only rule for report numbers first.
+  - id: PG-07
+    title: Imported outcome signals and propensity scores
+    repository: videofactsai/marketing-agents
+    depends_on: [PG-03]
+    rationale: Fast-follow slice. The import, its review path, and the propensity scorer only work together, and real data waits on an export from Agent Negotiator, so it stays out of PG-03. Read the shrinkage rule and the unmatched-record path first.
 ---
 
 # Initiative Entry: Marketing System Foundation
 
 ## Goal
 
-Build the first working loop of the multi-agent marketing system described in the **Product Vision** (currently found at [docs/features/product-vision/README.md](../../features/product-vision/README.md)): an operator onboards a client, Discovery finds and evidences prospects or referral partners, the Conversation agent contacts them and answers inbound inquiries through a gated send path, and a weekly report shows which scores turned into meetings. The first tenants are the owner's wedding photography business and the owner's own marketing agency, with a car dealership third. The other agents in the roster are recorded as deferred work.
+Build the first working loop of the multi-agent marketing system described in the **Product Vision** (currently found at [docs/features/product-vision/README.md](../../features/product-vision/README.md)): an operator onboards a client, Discovery finds and evidences prospects or referral partners, the Conversation agent contacts them and answers inbound inquiries through a gated send path, and a weekly report shows which scores turned into meetings. The first tenants are the owner's wedding photography business and the owner's own marketing agency, with a car dealership third and the owner's Agent Negotiator product as a later tenant. The other agents in the roster are recorded as deferred work.
 
 ## Source authority
 
@@ -74,4 +79,5 @@ An explicitly selected item retains priority. Do not select unrelated work becau
 ## Historical sources
 
 - **B2B Lead Generation Agent specification, 2026-12-20** (currently found at [sources/2026-12-20-b2b-lead-generation-spec.md](sources/2026-12-20-b2b-lead-generation-spec.md)) — the owner's original build prompt for a reusable discovery agent, with the wedding referral and Montréal cleaning seed campaigns, research workflow, ranking rubric, and acceptance tests. Use it as the detailed behavior source for WI-06 and WI-07. Its "keep outreach out of this release" boundary and its single-process design are superseded by this initiative.
+- **Agent Negotiator design-fit review, 2026-12-20** (currently found at [sources/2026-12-20-agent-negotiator-design-fit.md](sources/2026-12-20-agent-negotiator-design-fit.md)) — checks this plan against the Agent Negotiator tenant's needs and the Neo4j question; the source for REQ-025 to REQ-027, WI-21, and WI-22.
 - The agent roster and architecture were agreed in a planning conversation on 2026-12-20 and are now recorded in the Product Vision. That conversation is context, not authorization.
