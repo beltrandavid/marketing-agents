@@ -64,7 +64,7 @@ Delivers REQ-010 and REQ-011: ActionRequest lifecycle, checks for consent, budge
 
 ## When
 
-After PG-02. The email adapter waits on the sending-provider decision; dry-run does not.
+After PG-02. The live email adapter waits on buying the outreach accounts and on verifying sender rules; dry-run does not.
 
 ## Where
 

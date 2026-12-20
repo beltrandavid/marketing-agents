@@ -50,11 +50,11 @@ Operators review; the scorer is code. Owner unassigned.
 
 ## What
 
-Delivers REQ-008's scoring and REQ-009: versioned deterministic scorer with feature breakdown and research confidence, review screen answering the five operator questions, approve and annotate, CSV and JSON export of approved, unsuppressed prospects. Accepted on the wedding tenant and the tech-startup tenant without tenant-specific code.
+Delivers REQ-008's scoring and REQ-009: versioned deterministic scorer with feature breakdown and research confidence, review screen answering the five operator questions, approve and annotate, CSV and JSON export of approved, unsuppressed prospects. Accepted on the wedding tenant and the agency tenant without tenant-specific code.
 
 ## When
 
-After WI-06. Second-tenant acceptance waits on the second-tenant decision.
+After WI-06.
 
 ## Where
 
