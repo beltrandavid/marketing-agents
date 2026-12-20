@@ -1,9 +1,9 @@
 ---
 id: WI-05
 title: Operators sign in and manage tenants in the console
-status: planned
+status: in-progress
 tier: mvp
-owner: unassigned
+owner: claude
 delivery_group: PG-02
 requirements: &id001
 - REQ-006
@@ -16,6 +16,7 @@ tests:
 - id: WI-05-T01
   requirements: *id001
   kind: integration
+  path: ../../../../apps/web/lib/console-auth.test.ts
   selector:
     runner: vitest
     name: msf WI-05-T01
@@ -30,12 +31,12 @@ evidence: []
 ## Current state
 
 - **Blockers:** None.
-- **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
+- **Next action:** Confirm the sign-in choice with the owner (Better Auth recommended), then get the PG-02 pull request through CI and review.
 - **Required reading:** Read the ordered metadata links before implementing.
 
 ## Who
 
-Agency operators and admins. Owner unassigned.
+Agency operators and admins. Implemented by Claude; reviewed by the owner.
 
 ## What
 
@@ -47,11 +48,11 @@ After WI-03, in the same pull request.
 
 ## Where
 
-Planned: `apps/web/app/(console)/`.
+Pages and server actions in [apps/web/app/(console)/](../../../../apps/web/app/(console)/page.tsx), sign-in in [apps/web/app/sign-in/](../../../../apps/web/app/sign-in/page.tsx), auth set-up and session checks in [apps/web/lib/](../../../../apps/web/lib/session.ts), the proxy in [apps/web/proxy.ts](../../../../apps/web/proxy.ts), and operator creation in [apps/web/scripts/create-operator.ts](../../../../apps/web/scripts/create-operator.ts).
 
 ## How
 
-Server-side session auth; all data access through the tenant-scoped layer.
+Better Auth with its Drizzle adapter keeps operators and sessions in our Postgres (`auth_*` tables); public sign-up is disabled and an admin creates operators from the command line. The proxy makes a fast cookie check (redirect for pages, 401 for API routes); every page, server action, and route handler then validates the session on the server. Contract editors are generated from the zod schemas, with errors shown under each field. Admins can engage the tenant kill switch, recorded as an event. All data access goes through the tenant-scoped layer.
 
 ## Testing
 
@@ -71,9 +72,9 @@ Server-side session auth; all data access through the tenant-scoped layer.
 
 ## Delivery
 
-- **Implementation:** Not started. Delivery group: PG-02.
-- **Pull request:** Not opened yet.
+- **Implementation:** Implemented in the PG-02 pull request. Delivery group: PG-02.
+- **Pull request:** Opened from branch `claude/project-thread-kpus9p`; not merged.
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
-- **Remaining limitations:** None beyond the open decisions in the kickoff.
+- **Remaining limitations:** The sign-in library awaits the owner's confirmation. No MFA yet (Better Auth's two-factor plugin is the planned path). Better Auth's rate limit uses process memory, which does not share across Vercel instances. Runs and costs are views only; starting runs arrives with PG-03 and PG-04. Not deployed to Vercel yet.

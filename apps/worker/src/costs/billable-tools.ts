@@ -1,0 +1,29 @@
+import type { CostCategory } from "@marketing-agents/db";
+
+/**
+ * A billable tool: one call to a model, a data vendor, or a sending provider. Workflows refer to
+ * tools by name, because workflow arguments are stored and replayed. Each call gets an
+ * idempotency key that stays the same if the step is retried, so a tool that supports keys can
+ * pass it to its provider and avoid paying twice.
+ */
+export interface BillableTool<Input = unknown, Output = unknown> {
+  name: string;
+  category: CostCategory;
+  /** The most one call can cost; reserved before the call. */
+  estimateUsd: number;
+  call: (input: Input, context: { idempotencyKey: string }) => Promise<{ output: Output; costUsd: number }>;
+}
+
+const registry = new Map<string, BillableTool>();
+
+export function registerBillableTool<Input, Output>(tool: BillableTool<Input, Output>): void {
+  if (!/^[a-z][a-z0-9_.-]*$/.test(tool.name)) throw new Error(`Invalid tool name: ${tool.name}`);
+  if (!(tool.estimateUsd >= 0)) throw new Error(`Tool ${tool.name} needs a non-negative estimate`);
+  registry.set(tool.name, tool as BillableTool);
+}
+
+export function billableTool(name: string): BillableTool {
+  const tool = registry.get(name);
+  if (!tool) throw new Error(`No billable tool named ${name}`);
+  return tool;
+}

@@ -99,7 +99,7 @@
       "title": "Repository routes agents through the documentation contract",
       "file": "docs/work/marketing-system-foundation/work-items/wi-01-llm-first-repository.md",
       "tier": "mvp",
-      "status": "in-progress",
+      "status": "done-awaiting-confirmation",
       "delivery_group": "PG-01",
       "depends_on": [],
       "requirements": [
@@ -117,7 +117,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "revision": "25e8e5352481c193c6b736b0280332eaeffa2e2e",
             "date": "2026-12-20"
           }
         },
@@ -135,7 +135,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "revision": "25e8e5352481c193c6b736b0280332eaeffa2e2e",
             "date": "2026-12-20"
           }
         }
@@ -148,7 +148,7 @@
       "title": "Workspace builds, lints, and tests in CI",
       "file": "docs/work/marketing-system-foundation/work-items/wi-02-workspace-scaffold.md",
       "tier": "mvp",
-      "status": "in-progress",
+      "status": "done-awaiting-confirmation",
       "delivery_group": "PG-01",
       "depends_on": [],
       "requirements": [
@@ -169,7 +169,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "revision": "25e8e5352481c193c6b736b0280332eaeffa2e2e",
             "date": "2026-12-20"
           }
         },
@@ -187,7 +187,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "revision": "25e8e5352481c193c6b736b0280332eaeffa2e2e",
             "date": "2026-12-20"
           }
         },
@@ -202,7 +202,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "revision": "25e8e5352481c193c6b736b0280332eaeffa2e2e",
             "date": "2026-12-20"
           }
         },
@@ -218,7 +218,11 @@
             "name": "msf WI-02-T04"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "25e8e5352481c193c6b736b0280332eaeffa2e2e",
+            "date": "2026-12-20"
+          }
         },
         {
           "id": "WI-02-T05",
@@ -232,18 +236,22 @@
             "name": "msf WI-02-T05"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "25e8e5352481c193c6b736b0280332eaeffa2e2e",
+            "date": "2026-12-20"
+          }
         }
       ],
-      "passes": false,
-      "complete": false
+      "passes": true,
+      "complete": true
     },
     {
       "id": "WI-03",
       "title": "Tenants, shared contracts, and the entity store exist with provenance",
       "file": "docs/work/marketing-system-foundation/work-items/wi-03-tenancy-contracts-entities.md",
       "tier": "mvp",
-      "status": "planned",
+      "status": "in-progress",
       "delivery_group": "PG-02",
       "depends_on": [
         "WI-02"
@@ -262,7 +270,7 @@
             "REQ-002",
             "REQ-003"
           ],
-          "path": null,
+          "path": "packages/db/src/tenant-isolation.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-03-T01"
@@ -272,13 +280,13 @@
         },
         {
           "id": "WI-03-T02",
-          "kind": "unit",
+          "kind": "integration",
           "requirements": [
             "REQ-001",
             "REQ-002",
             "REQ-003"
           ],
-          "path": null,
+          "path": "packages/db/src/contracts.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-03-T02"
@@ -294,7 +302,7 @@
             "REQ-002",
             "REQ-003"
           ],
-          "path": null,
+          "path": "packages/db/src/entities.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-03-T03"
@@ -311,7 +319,7 @@
       "title": "Consent ledger, event log, durable workflows, and cost caps work",
       "file": "docs/work/marketing-system-foundation/work-items/wi-04-consent-events-costs.md",
       "tier": "mvp",
-      "status": "planned",
+      "status": "in-progress",
       "delivery_group": "PG-02",
       "depends_on": [
         "WI-03"
@@ -330,7 +338,7 @@
             "REQ-005",
             "REQ-015"
           ],
-          "path": null,
+          "path": "packages/core/src/consent/can-contact.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-04-T01"
@@ -346,7 +354,7 @@
             "REQ-005",
             "REQ-015"
           ],
-          "path": null,
+          "path": "packages/db/src/ledgers.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-04-T02"
@@ -362,7 +370,7 @@
             "REQ-005",
             "REQ-015"
           ],
-          "path": null,
+          "path": "apps/worker/src/workflows/metered-run.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-04-T03"
@@ -378,7 +386,7 @@
             "REQ-005",
             "REQ-015"
           ],
-          "path": null,
+          "path": "apps/worker/src/workflows/metered-run.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-04-T04"
@@ -395,7 +403,7 @@
       "title": "Operators sign in and manage tenants in the console",
       "file": "docs/work/marketing-system-foundation/work-items/wi-05-operator-console.md",
       "tier": "mvp",
-      "status": "planned",
+      "status": "in-progress",
       "delivery_group": "PG-02",
       "depends_on": [
         "WI-03"
@@ -410,7 +418,7 @@
           "requirements": [
             "REQ-006"
           ],
-          "path": null,
+          "path": "apps/web/lib/console-auth.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-05-T01"

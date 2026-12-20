@@ -6,6 +6,12 @@ export const runtimeConfigSchema = z.object({
     .string()
     .url()
     .refine((value) => /^postgres(ql)?:\/\//.test(value), "DATABASE_URL must be a postgres:// URL"),
+  /** Direct (unpooled) connection for durable workflows; defaults to DATABASE_URL. Neon's pooler cannot serve DBOS. */
+  DBOS_SYSTEM_DATABASE_URL: z
+    .string()
+    .url()
+    .refine((value) => /^postgres(ql)?:\/\//.test(value), "DBOS_SYSTEM_DATABASE_URL must be a postgres:// URL")
+    .optional(),
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
 });
 
@@ -22,6 +28,25 @@ export class ConfigError extends Error {
 export function loadRuntimeConfig(env: Record<string, string | undefined>): RuntimeConfig {
   const cleaned = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined && value !== ""));
   const parsed = runtimeConfigSchema.safeParse(cleaned);
+  if (!parsed.success) {
+    throw new ConfigError(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`));
+  }
+  return parsed.data;
+}
+
+/** Server-only configuration for the operator console. */
+export const consoleConfigSchema = runtimeConfigSchema.pick({ DATABASE_URL: true }).extend({
+  BETTER_AUTH_SECRET: z.string().min(32, "BETTER_AUTH_SECRET must be at least 32 characters"),
+  /** The console's public origin, such as https://console.example.com. Defaults to localhost in development. */
+  BETTER_AUTH_URL: z.string().url().optional(),
+});
+
+export type ConsoleConfig = z.infer<typeof consoleConfigSchema>;
+
+/** Parse console configuration, treating empty strings as unset. Never echoes values. */
+export function loadConsoleConfig(env: Record<string, string | undefined>): ConsoleConfig {
+  const cleaned = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined && value !== ""));
+  const parsed = consoleConfigSchema.safeParse(cleaned);
   if (!parsed.success) {
     throw new ConfigError(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`));
   }

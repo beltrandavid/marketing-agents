@@ -1,0 +1,110 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { DatabaseHandle } from "./client";
+import { ValidationError } from "./errors";
+import {
+  getOrganization,
+  listOpenReviewItems,
+  listOrganizations,
+  listProvenance,
+  resolveOrganizationReview,
+  writeContactPoint,
+  writeOrganization,
+} from "./repositories/entities";
+import { externalSource, makeTenant, openTestDatabase } from "./testing";
+import type { TenantContext } from "./tenant-context";
+
+let handle: DatabaseHandle;
+
+beforeAll(() => {
+  handle = openTestDatabase();
+});
+
+afterAll(async () => {
+  await handle?.close();
+});
+
+const sourced = (url: string, values: Record<string, string>) =>
+  Object.entries(values).map(([field, value]) => ({ field, value, provenance: externalSource(url) }));
+
+describe("msf WI-03-T03: duplicate organizations merge and keep both sources", () => {
+  let ctx: TenantContext;
+
+  beforeAll(async () => {
+    ctx = await makeTenant(handle);
+  });
+
+  it("merges the same domain from two sources into one organization with both provenance entries", async () => {
+    const first = await writeOrganization(handle.db, ctx, {
+      fields: sourced("https://www.harborvenue.example/about", { name: "Harbor Venue LLC", website: "https://www.HarborVenue.example/about" }),
+    });
+    const second = await writeOrganization(handle.db, ctx, {
+      fields: [
+        ...sourced("https://directory.example/harbor", { name: "Harbor Venue", domain: "harborvenue.example" }),
+        { field: "category", value: "Wedding venue", provenance: { origin: "model", sources: ["https://directory.example/harbor"], confidence: 0.8, extractorVersion: "test-1" } },
+      ],
+    });
+    expect(first.outcome).toBe("created");
+    expect(second).toEqual({ outcome: "merged", organizationId: (first as { organizationId: string }).organizationId });
+
+    const organizations = await listOrganizations(handle.db, ctx);
+    expect(organizations).toHaveLength(1);
+    const provenance = await listProvenance(handle.db, ctx, "organization", organizations[0]!.id);
+    const sources = new Set(provenance.filter((row) => row.origin === "external").map((row) => row.sourceUrl));
+    expect(sources).toEqual(new Set(["https://www.harborvenue.example/about", "https://directory.example/harbor"]));
+    expect(provenance.find((row) => row.origin === "model")).toMatchObject({ extractorVersion: "test-1", confidence: "0.800" });
+    expect(organizations[0]).toMatchObject({ normalizedDomain: "harborvenue.example", name: "Harbor Venue LLC", version: 2 });
+  });
+
+  it("sends an ambiguous name-only match to review instead of merging or duplicating", async () => {
+    const result = await writeOrganization(handle.db, ctx, {
+      fields: sourced("https://reviews.example/harbor-venue", { name: "Harbor Venue, Inc." }),
+    });
+    expect(result.outcome).toBe("review");
+    expect(await listOrganizations(handle.db, ctx)).toHaveLength(1);
+    const [item] = await listOpenReviewItems(handle.db, ctx);
+    expect(item).toMatchObject({ reason: "name_only_match", status: "open" });
+
+    // The operator merges it; the candidate's source is kept, not discarded.
+    const target = (await listOrganizations(handle.db, ctx))[0]!;
+    await resolveOrganizationReview(handle.db, ctx, item!.id, { action: "merge", organizationId: target.id });
+    const provenance = await listProvenance(handle.db, ctx, "organization", target.id);
+    expect(provenance.map((row) => row.sourceUrl)).toContain("https://reviews.example/harbor-venue");
+    expect(await listOpenReviewItems(handle.db, ctx)).toHaveLength(0);
+  });
+
+  it("sends conflicting identity keys to review", async () => {
+    const other = await writeOrganization(handle.db, ctx, {
+      fields: sourced("https://registry.example/123", { name: "Cliffside Hall", registryId: "CA-123" }),
+    });
+    expect(other.outcome).toBe("created");
+    const conflict = await writeOrganization(handle.db, ctx, {
+      fields: sourced("https://mixed.example/", { name: "Harbor Venue", domain: "harborvenue.example", registryId: "CA-123" }),
+    });
+    expect(conflict).toMatchObject({ outcome: "review" });
+    expect(await listOrganizations(handle.db, ctx)).toHaveLength(2);
+  });
+
+  it("rejects a write without provenance and resolves the same contact point to one record", async () => {
+    await expect(writeOrganization(handle.db, ctx, { fields: [{ field: "name", value: "No Source" }] })).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    await expect(
+      writeOrganization(handle.db, ctx, {
+        fields: [{ field: "name", value: "Bad hash", provenance: { origin: "external", sourceUrl: "https://x.example/", retrievedAt: new Date(), snapshotHash: "nope" } }],
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    const target = (await listOrganizations(handle.db, ctx)).find((row) => row.normalizedDomain === "harborvenue.example")!;
+    const input = {
+      organizationId: target.id,
+      channel: "email" as const,
+      obtainedVia: "published_on_business_site",
+      permittedUses: ["marketing" as const],
+    };
+    const first = await writeContactPoint(handle.db, ctx, { ...input, value: "Events@HarborVenue.example", provenance: externalSource("https://harborvenue.example/contact") });
+    const second = await writeContactPoint(handle.db, ctx, { ...input, value: "events@harborvenue.example ", provenance: externalSource("https://directory.example/harbor") });
+    expect(second).toMatchObject({ created: false, contactPoint: { id: first.contactPoint.id } });
+    expect(await listProvenance(handle.db, ctx, "contact_point", first.contactPoint.id)).toHaveLength(2);
+    expect((await getOrganization(handle.db, ctx, target.id)).id).toBe(target.id);
+  });
+});

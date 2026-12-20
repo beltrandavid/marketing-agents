@@ -4,7 +4,11 @@ Back to **Engineering Documentation Index** (currently found at [README.md](READ
 
 ## Platform
 
-Postgres 17 with PostGIS, run locally through Docker Compose (`npm run db:up`). The same database hosts application data and the durable-workflow system tables. The schema and migration tool is chosen in the **Marketing System Foundation design** (currently found at [docs/work/marketing-system-foundation/design.md#decisions](../work/marketing-system-foundation/design.md#decisions)).
+Postgres 17 with PostGIS, run locally through Docker Compose (`npm run db:up`). The same database hosts application data and the durable-workflow system tables. The schema and migration tool is chosen in the **Marketing System Foundation design** (currently found at [docs/work/marketing-system-foundation/design.md#decisions](../work/marketing-system-foundation/design.md#decisions)): Drizzle ORM, with the schema in [packages/db/src/schema.ts](../../packages/db/src/schema.ts) and SQL migrations in [packages/db/migrations/](../../packages/db/migrations/0000_initial_schema.sql).
+
+- `npm run db:generate` writes a migration from schema changes; review the SQL before committing it, and add `SET LOCAL lock_timeout` and `statement_timeout` at its top.
+- `npm run db:migrate` applies pending migrations to `DBOS_SYSTEM_DATABASE_URL`, or `DATABASE_URL` when that is unset (use Neon's direct URL, not the pooled one).
+- Tests create a fresh `marketing_agents_test` database on the server named by `TEST_DATABASE_URL` (default: the local Docker database) and migrate it from scratch on every run.
 
 ## Rules
 

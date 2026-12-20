@@ -1,9 +1,9 @@
 ---
 id: WI-04
 title: Consent ledger, event log, durable workflows, and cost caps work
-status: planned
+status: in-progress
 tier: mvp
-owner: unassigned
+owner: claude
 delivery_group: PG-02
 requirements: &id001
 - REQ-004
@@ -22,24 +22,28 @@ tests:
 - id: WI-04-T01
   requirements: *id001
   kind: unit
+  path: ../../../../packages/core/src/consent/can-contact.test.ts
   selector:
     runner: vitest
     name: msf WI-04-T01
 - id: WI-04-T02
   requirements: *id001
   kind: integration
+  path: ../../../../packages/db/src/ledgers.test.ts
   selector:
     runner: vitest
     name: msf WI-04-T02
 - id: WI-04-T03
   requirements: *id001
   kind: integration
+  path: ../../../../apps/worker/src/workflows/metered-run.test.ts
   selector:
     runner: vitest
     name: msf WI-04-T03
 - id: WI-04-T04
   requirements: *id001
   kind: integration
+  path: ../../../../apps/worker/src/workflows/metered-run.test.ts
   selector:
     runner: vitest
     name: msf WI-04-T04
@@ -51,12 +55,12 @@ evidence: []
 ## Current state
 
 - **Blockers:** None.
-- **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
+- **Next action:** Get the PG-02 pull request through CI and review, then record CI evidence at its merge commit.
 - **Required reading:** Read the ordered metadata links before implementing.
 
 ## Who
 
-Services and agents; operators see costs. Owner unassigned.
+Services and agents; operators see costs. Implemented by Claude; reviewed by the owner.
 
 ## What
 
@@ -68,11 +72,11 @@ After WI-03, in the same pull request.
 
 ## Where
 
-Planned: `apps/worker/src/consent/`, `apps/worker/src/events/`, `apps/worker/src/workflows/`, `apps/worker/src/costs/`.
+The deterministic `canContact` in [packages/core/src/consent/can-contact.ts](../../../../packages/core/src/consent/can-contact.ts); the ledger, event, and cost repositories in [packages/db/src/repositories/](../../../../packages/db/src/repositories/consent.ts); the append-only triggers in [packages/db/migrations/0001_append_only_ledgers.sql](../../../../packages/db/migrations/0001_append_only_ledgers.sql); DBOS set-up and the metered run workflow in [apps/worker/src/workflows/metered-run.ts](../../../../apps/worker/src/workflows/metered-run.ts) and [apps/worker/src/costs/](../../../../apps/worker/src/costs/billable-tools.ts). Consent, events, and costs live in shared packages rather than `apps/worker/src/` because the console reads them and the gateway will call them.
 
 ## How
 
-Ledgers have no update or delete paths and a database rule enforcing it. Caps are checked before each billable call.
+Ledgers (consent records, suppressions, events, cost entries, field provenance) have no update or delete paths, and database triggers reject UPDATE, DELETE, and TRUNCATE. Event types are checked as `object.past_tense_verb` in code and by a database constraint. Each billable call first reserves its estimated cost under advisory locks taken in a fixed order (platform, tenant, run), checking the run cap, the tenant's monthly cap, and for data vendors the platform-wide $100 monthly cap; after the call an adjustment settles the actual cost. Money is compared in integer ten-thousandths of a dollar. The metered run workflow stops as `capped` with partial results kept, and as `halted` after three consecutive tool failures (circuit breaker).
 
 ## Testing
 
@@ -106,9 +110,9 @@ Ledgers have no update or delete paths and a database rule enforcing it. Caps ar
 
 ## Delivery
 
-- **Implementation:** Not started. Delivery group: PG-02.
-- **Pull request:** Not opened yet.
+- **Implementation:** Implemented in the PG-02 pull request. Delivery group: PG-02.
+- **Pull request:** Opened from branch `claude/project-thread-kpus9p`; not merged.
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
-- **Remaining limitations:** None beyond the open decisions in the kickoff.
+- **Remaining limitations:** The legal meaning of each consent basis is drafted from model knowledge and must be verified before WI-09. Operator alerts for a reached cap are events shown in the console, not notifications. A failed billable call keeps its full reservation as spent. Nothing has run on Railway or Neon yet.
