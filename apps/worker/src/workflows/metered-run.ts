@@ -79,12 +79,12 @@ async function meteredRunWorkflow(input: MeteredRunInput): Promise<MeteredRunRes
     );
 
     // Recording is a separate, retried step: a database error is never counted as a tool failure,
-    // and a retry cannot add the same result twice.
+    // and a retry cannot add the same call's result twice.
     await DBOS.runStep(
       async () => {
         if (outcome.ok) {
           await settleCost(workerDatabase().db, ctx, reservation.reservationId, outcome.costUsd);
-          await appendRunResult(workerDatabase().db, ctx, input.runId, { index, output: outcome.output });
+          await appendRunResult(workerDatabase().db, ctx, input.runId, { callId: idempotencyKey, index, output: outcome.output });
         } else {
           // A failed call may still have been billed, so its reservation stays as spent.
           await recordEvent(workerDatabase().db, ctx, {

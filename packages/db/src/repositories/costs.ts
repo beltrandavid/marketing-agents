@@ -94,18 +94,18 @@ export async function listRuns(db: Queryable, ctx: TenantContext, limit = 50): P
 
 /**
  * Save one partial result on a run, so a stop at a cap keeps what was found. Results are keyed by
- * `index`: saving the same index again (a retried step) leaves the first copy in place.
+ * `callId` (the call's idempotency key, which names its workflow and position): saving the same
+ * call again (a retried step) leaves the first copy, while calls from other workflows sharing the
+ * run are all kept.
  */
 export async function appendRunResult(
   db: Queryable,
   ctx: TenantContext,
   runId: string,
-  result: { index: number; output: unknown },
+  result: { callId: string; index: number; output: unknown },
 ): Promise<void> {
   requireTenant(ctx, "appendRunResult");
-  if (!Number.isInteger(result.index) || result.index < 0) {
-    throw new ValidationError([{ path: "index", message: "A result index is a non-negative whole number" }]);
-  }
+  if (!result.callId) throw new ValidationError([{ path: "callId", message: "A result needs the call's id" }]);
   await db
     .update(runs)
     .set({ partialResults: sql`${runs.partialResults} || ${JSON.stringify([result])}::jsonb` })
@@ -113,7 +113,7 @@ export async function appendRunResult(
       and(
         eq(runs.tenantId, ctx.tenantId),
         eq(runs.id, runId),
-        sql`NOT (${runs.partialResults} @> ${JSON.stringify([{ index: result.index }])}::jsonb)`,
+        sql`NOT (${runs.partialResults} @> ${JSON.stringify([{ callId: result.callId }])}::jsonb)`,
       ),
     );
 }

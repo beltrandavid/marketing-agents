@@ -83,7 +83,7 @@ The deterministic `canContact` in [packages/core/src/consent/can-contact.ts](../
 
 ## How
 
-Ledgers (consent records, suppressions, events, cost entries, field provenance) have no update or delete paths, and database triggers reject UPDATE, DELETE, and TRUNCATE. Event types are checked as `object.past_tense_verb` in code and by a database constraint. Each billable call first reserves its estimated cost under advisory locks taken in a fixed order (platform, tenant, run), checking the run cap, the tenant's monthly cap, and for data vendors the platform-wide $100 monthly cap, which is fixed in code so no caller can raise it; after the call an adjustment settles the actual cost. Money is compared in integer ten-thousandths of a dollar. The metered run workflow stops as `capped` with partial results kept, and as `halted` after three consecutive tool failures (circuit breaker). The tool call and the recording of its result are separate steps, so a database error is retried instead of counted as a tool failure, and results are keyed by call index so a retry cannot save one twice.
+Ledgers (consent records, suppressions, events, cost entries, field provenance) have no update or delete paths, and database triggers reject UPDATE, DELETE, and TRUNCATE. Event types are checked as `object.past_tense_verb` in code and by a database constraint. Each billable call first reserves its estimated cost under advisory locks taken in a fixed order (platform, tenant, run), checking the run cap, the tenant's monthly cap, and for data vendors the platform-wide $100 monthly cap, which is fixed in code so no caller can raise it; after the call an adjustment settles the actual cost. Money is compared in integer ten-thousandths of a dollar. The metered run workflow stops as `capped` with partial results kept, and as `halted` after three consecutive tool failures (circuit breaker). The tool call and the recording of its result are separate steps, so a database error is retried instead of counted as a tool failure, and results are keyed by call (workflow and position) so a retry cannot save one twice while calls from other workflows on the same run are all kept.
 
 ## Testing
 
@@ -105,14 +105,14 @@ Ledgers (consent records, suppressions, events, cost entries, field provenance) 
 
 - **Preconditions/input:** A run with a 1.00 cap and a fake billable tool costing 0.30 per call.
 - **Action:** Run the workflow.
-- **Expected result:** Stops after three calls with partial results saved and a cap event.
+- **Expected result:** Stops after three calls with partial results saved and a cap event. Failure cases in the same selector: three consecutive tool failures halt the run as `halted` with a `circuit.opened` event and no further calls; starting a finished workflow again with the same id repeats no call, and saving the same call's result again keeps one copy.
 - **Implementation/location:** Vitest with DBOS on local Postgres. Selector name: `msf WI-04-T03`.
 
 ### WI-04-T04: Concurrent calls cannot overspend the cost cap
 
 - **Preconditions/input:** A run with a 1.00 cap and a fake billable tool costing 0.30 per call.
 - **Action:** Start four calls at once, before any cost is recorded.
-- **Expected result:** At most three calls execute, recorded spend never exceeds 1.00, and the refused call records a cap event.
+- **Expected result:** At most three calls execute, recorded spend never exceeds 1.00, the refused call records a cap event, and each of the three paid calls keeps its own result. In the same selector, the platform-wide $100 data-vendor cap refuses a second tenant's call once the month's vendor spend would pass $100.
 - **Implementation/location:** Vitest with DBOS on local Postgres. Selector name: `msf WI-04-T04`.
 
 ## Delivery
@@ -122,4 +122,4 @@ Ledgers (consent records, suppressions, events, cost entries, field provenance) 
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
-- **Remaining limitations:** The legal meaning of each consent basis is drafted from model knowledge and must be verified before WI-09. Operator alerts for a reached cap are events shown in the console, not notifications. A failed billable call keeps its full reservation as spent. Nothing has run on Railway or Neon yet.
+- **Remaining limitations:** The legal meaning of each consent basis is drafted from model knowledge and must be verified before WI-09. Operator alerts for a reached cap are events shown in the console, not notifications. A failed billable call keeps its full reservation as spent. A database error after a successful call is retried by the recording step (up to five attempts) but has no dedicated test yet. Nothing has run on Railway or Neon yet.

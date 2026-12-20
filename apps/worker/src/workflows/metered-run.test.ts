@@ -97,8 +97,10 @@ describe("msf WI-04-T03: a run stops cleanly at its cost cap", () => {
     expect(executed).toBe(1);
     expect(await runSpendUsd(handle.db, ctx, run.id)).toBe("0.3000");
     // A retried record step saves the same result index again; the run keeps one copy.
-    await appendRunResult(handle.db, ctx, run.id, { index: 0, output: "again" });
-    expect((await getRun(handle.db, ctx, run.id)).partialResults).toEqual([{ index: 0, output: { looked_up: "a" } }]);
+    await appendRunResult(handle.db, ctx, run.id, { callId: `${workflowID}:0`, index: 0, output: "again" });
+    expect((await getRun(handle.db, ctx, run.id)).partialResults).toEqual([
+      { callId: `${workflowID}:0`, index: 0, output: { looked_up: "a" } },
+    ]);
   });
 });
 
@@ -115,6 +117,10 @@ describe("msf WI-04-T04: concurrent calls cannot overspend the cost cap", () => 
     expect(results.filter((result) => result.status === "completed")).toHaveLength(3);
     expect(results.filter((result) => result.status === "capped")).toHaveLength(1);
     expect(executed).toBe(3);
+    // Every workflow's first call has index 0; each paid call still keeps its own output.
+    const kept = (await getRun(handle.db, ctx, run.id)).partialResults as { output: { looked_up: string } }[];
+    expect(kept).toHaveLength(3);
+    expect(new Set(kept.map((result) => result.output.looked_up)).size).toBe(3);
     expect(Number(await runSpendUsd(handle.db, ctx, run.id))).toBeLessThanOrEqual(1);
     expect(await listEvents(handle.db, ctx, { type: "cost.cap_reached", runId: run.id })).toHaveLength(1);
   });
