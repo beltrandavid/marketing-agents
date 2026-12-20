@@ -101,7 +101,7 @@ A complaint, a bounce spike, a compliance flag, or an operator override drops th
 - **Deliverability:** outreach from a client's main domain can damage their everyday email. Use separate verified outreach domains, gateway-enforced ramps, verification before sending, auto-pause on bounces, and complaint suppression.
 - **Legal and platform terms:** harvested emails, consumer cold contact, scraping restricted platforms, special ad categories, review and endorsement rules. Each source declares its lawful basis; consent is a hard gate; the reviewer checks all outbound.
 - **Invented research:** every fact in copy cites a finding with a snapshot; low-confidence fields cannot be used for personalization.
-- **Runaway spend and loops:** hard caps, agents may lower but never raise spend, idempotency keys, circuit breakers, step limits.
+- **Runaway spend and loops:** hard caps, agents may lower spend on their own but raise it only through an approved request, idempotency keys, circuit breakers, step limits.
 - **Generic content and unmeasurable results:** voice-of-customer grounding, rated examples, experiments, verified tracking before paid launches.
 
 Legal and sender-rule details were drafted from model knowledge on 2026-12-20 and must be verified against current sources before they gate behavior.

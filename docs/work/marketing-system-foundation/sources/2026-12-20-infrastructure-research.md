@@ -14,9 +14,9 @@ Researched 2026-12-20 from vendor pages; prices and policies change, so re-check
 | Outreach mailboxes | Low-cost SMTP/IMAP mailboxes (~$2.50) or Google Workspace ($7) per tenant | Isolated per tenant | ~$38 | ~$250 |
 | Outreach domains | Cloudflare Registrar API + DNS (fallback: Porkbun API) | Register and set SPF/DKIM/DMARC by API | ~$6 | ~$35 |
 | Main-domain email | Forward Email (existing) | Inbox and forwarding only | $3–9 | $3–9 |
-| **Total** | | | **~$155–210/mo** | **~$545–660/mo** |
+| **Total** | | | **~$155–210/mo** | **~$545–710/mo** (incl. optional Conductor) |
 
-Assumes two outreach domains and five mailboxes per tenant. Mailbox and domain costs grow per tenant and can be billed to clients. None of this counts against the $100 monthly data-vendor cap.
+Assumes two outreach domains and five mailboxes per tenant. Instantly Growth includes 5,000 emails a month (unverified). The $47 figure assumes at most 5,000 sends a month across all tenants; three tenants' 15 mailboxes at 15 cold sends a day reach about 6,750 a month, which needs Hypergrowth, so budget the ~20-tenant sequencer figure ($107) once volume passes the cap. Mailbox and domain costs grow per tenant and can be billed to clients. None of this counts against the $100 monthly data-vendor cap.
 
 ## Worker host
 

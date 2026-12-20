@@ -79,7 +79,7 @@ Replies stop sequences. Threads link to the event log.
 
 - **Preconditions/input:** Both first tenants (wedding partners and agency prospects), each with approved recipients and a test inbox.
 - **Action:** For each tenant, run a small approved batch and reply from the test inbox.
-- **Expected result:** For each tenant, messages arrive threaded and the handoff reaches the operator.
+- **Expected result:** For each tenant, messages arrive threaded; the reply is qualified with a recorded qualification result; a meeting proposal is sent; and a handoff packet with the qualification and the proposed meeting reaches the operator.
 - **Implementation/location:** Manual run by the owner.
 
 ## Delivery

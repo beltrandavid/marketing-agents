@@ -16,32 +16,32 @@ required_reading:
 delivery_groups:
   - id: PG-01
     title: LLM-first repository bootstrap
-    repository: beltrandavid/marketing-agents
+    repository: videofactsai/marketing-agents
     depends_on: []
     rationale: Routine and mechanical. The documentation system was imported verbatim in the first commit (checked by the sha256 manifest in that commit message), so this pull request shows only the adaptation edits, this plan, and a small workspace scaffold. Read the contract's grouping change and the plan's requirements most closely.
   - id: PG-02
     title: Core platform services
-    repository: beltrandavid/marketing-agents
+    repository: videofactsai/marketing-agents
     depends_on: [PG-01]
     rationale: Demanding slice. Tenancy, shared contracts, the entity store, the consent ledger, the event log, cost metering, and the operator console ship together because none is usable alone. Read tenant isolation, the append-only ledgers, and the contract schemas first.
   - id: PG-03
     title: Prospect discovery end to end
-    repository: beltrandavid/marketing-agents
+    repository: videofactsai/marketing-agents
     depends_on: [PG-02]
     rationale: Demanding slice. Sources, crawler, research loop, scorer, evidence review, and export form one working capability on two unrelated tenants. Read the source registry's lawful-use rules, the model-output validation, and the scorer first.
   - id: PG-04
     title: Onboarding, gateway, and approvals
-    repository: beltrandavid/marketing-agents
+    repository: videofactsai/marketing-agents
     depends_on: [PG-02]
     rationale: Demanding slice. The gateway and approval inbox are the safety boundary for every later send, and onboarding is the first agent to use approvals. Read the gateway's consent, budget, idempotency, and kill-switch paths first. Independent of PG-03, so the two can proceed in parallel.
   - id: PG-05
     title: Outreach and inbound response
-    repository: beltrandavid/marketing-agents
+    repository: videofactsai/marketing-agents
     depends_on: [PG-03, PG-04]
     rationale: Demanding slice. Creative copy, compliance review, and the Conversation agent only produce value together, sending through the PG-04 gateway to prospects from PG-03. Read the single-owner-per-contact rule and the send path first.
   - id: PG-06
     title: Measurement and weekly report
-    repository: beltrandavid/marketing-agents
+    repository: videofactsai/marketing-agents
     depends_on: [PG-05]
     rationale: Routine slice that closes the loop. Tracking, conversion capture, score-bucket analysis, and the report depend on real touches from PG-05. Read the query-only rule for report numbers first.
 ---

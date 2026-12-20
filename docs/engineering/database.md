@@ -12,7 +12,7 @@ Postgres 17 with PostGIS, run locally through Docker Compose (`npm run db:up`). 
 2. **Append-only ledgers.** The consent ledger and the event log are insert-only. Corrections are new rows that supersede earlier ones. No `UPDATE` or `DELETE` paths exist in application code for them.
 3. **Migrations are forward-only.** A committed migration is never edited. Fix forward with a new migration. Every migration is reviewed as SQL, including generated SQL.
 4. **Safe defaults.** Set a short `lock_timeout` (2s) and `statement_timeout` (30s) in migrations unless a reviewed exception is recorded in the work item. Create large indexes concurrently, outside a transaction.
-5. **Idempotent writes.** External side effects and job steps carry idempotency keys with a unique constraint, so retries cannot duplicate a send or a charge.
+5. **Idempotent writes.** External side effects and job steps carry idempotency keys with a unique constraint, so a retry cannot create a second row. A database constraint cannot stop a second external effect: a provider can accept a send or a charge before the process records success. So the gateway also passes the idempotency key to the provider where the provider supports one. Where it does not, an ambiguous result (timeout, crash after the call) marks the action `unknown`, and the gateway reconciles it against the provider's records before any retry; it never retries an `unknown` action blindly.
 6. **Provenance columns.** Facts from outside sources store the source URL, retrieval time, and snapshot hash next to the value or in a linked evidence table.
 
 ## Evidence for a database change

@@ -37,6 +37,12 @@ tests:
   selector:
     runner: vitest
     name: msf WI-04-T03
+- id: WI-04-T04
+  requirements: *id001
+  kind: integration
+  selector:
+    runner: vitest
+    name: msf WI-04-T04
 evidence: []
 ---
 
@@ -90,6 +96,13 @@ Ledgers have no update or delete paths and a database rule enforcing it. Caps ar
 - **Action:** Run the workflow.
 - **Expected result:** Stops after three calls with partial results saved and a cap event.
 - **Implementation/location:** Vitest with DBOS on local Postgres. Selector name: `msf WI-04-T03`.
+
+### WI-04-T04: Concurrent calls cannot overspend the cost cap
+
+- **Preconditions/input:** A run with a 1.00 cap and a fake billable tool costing 0.30 per call.
+- **Action:** Start four calls at once, before any cost is recorded.
+- **Expected result:** At most three calls execute, recorded spend never exceeds 1.00, and the refused call records a cap event.
+- **Implementation/location:** Vitest with DBOS on local Postgres. Selector name: `msf WI-04-T04`.
 
 ## Delivery
 

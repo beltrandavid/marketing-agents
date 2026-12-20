@@ -6,7 +6,7 @@ Start through the **Documentation Guide** (currently found at [docs/README.md](.
 
 - **Feature ID:** outreach
 - **Aliases:** conversation, creative, compliance review, email outreach, inquiry response
-- **Scope:** One-to-one email before a contact becomes a customer: grounded copy from Creative Studio, a Compliance Reviewer verdict, partner outreach and inbound inquiry replies by the Conversation agent, all sent through the Action Gateway.
+- **Scope:** One-to-one email to contacts whose sending owner is Conversation: by default, contacts with no recorded conversion and no nurture opt-in. A contact with a nurture opt-in belongs to Lifecycle even before it converts, and an operator override of the sending owner wins over the default. Covers grounded copy from Creative Studio, a Compliance Reviewer verdict, partner outreach and inbound inquiry replies by the Conversation agent, all sent through the Action Gateway.
 
 ## Current references and reading order
 

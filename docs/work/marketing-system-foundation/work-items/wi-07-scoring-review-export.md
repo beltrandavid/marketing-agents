@@ -77,7 +77,7 @@ Rubrics come from the AudienceSpec. Score and confidence are separate numbers.
 
 - **Preconditions/input:** Five prospects: three approved, one suppressed among them.
 - **Action:** Export.
-- **Expected result:** Two rows; the suppressed one is absent.
+- **Expected result:** Exactly two rows: the two approved, unsuppressed prospects. The suppressed prospect and both unapproved prospects are absent.
 - **Implementation/location:** Vitest. Selector name: `msf WI-07-T02`.
 
 ### WI-07-T03: Both tenants get useful ranked lists

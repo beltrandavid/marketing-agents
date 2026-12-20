@@ -12,12 +12,12 @@ Each delivery group is the work proposed for one pull request in the named repos
 
 | Step | Tier | Delivery group | Repository | Work items | Depends on | Item statuses |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | mvp | PG-01: LLM-first repository bootstrap | beltrandavid/marketing-agents | [WI-01](work-items/wi-01-llm-first-repository.md), [WI-02](work-items/wi-02-workspace-scaffold.md) | — | 2 in-progress |
-| 2 | mvp | PG-02: Core platform services | beltrandavid/marketing-agents | [WI-03](work-items/wi-03-tenancy-contracts-entities.md), [WI-04](work-items/wi-04-consent-events-costs.md), [WI-05](work-items/wi-05-operator-console.md) | PG-01 | 3 planned |
-| 3 | mvp | PG-03: Prospect discovery end to end | beltrandavid/marketing-agents | [WI-06](work-items/wi-06-discovery-pipeline.md), [WI-07](work-items/wi-07-scoring-review-export.md) | PG-02 | 2 planned |
-| 3 | mvp | PG-04: Onboarding, gateway, and approvals | beltrandavid/marketing-agents | [WI-08](work-items/wi-08-onboarding-agent.md), [WI-09](work-items/wi-09-gateway-approvals.md) | PG-02 | 2 planned |
-| 4 | mvp | PG-05: Outreach and inbound response | beltrandavid/marketing-agents | [WI-10](work-items/wi-10-creative-compliance.md), [WI-11](work-items/wi-11-conversation-agent.md) | PG-03, PG-04 | 2 planned |
-| 5 | mvp | PG-06: Measurement and weekly report | beltrandavid/marketing-agents | [WI-12](work-items/wi-12-measurement-report.md) | PG-05 | 1 planned |
+| 1 | mvp | PG-01: LLM-first repository bootstrap | videofactsai/marketing-agents | [WI-01](work-items/wi-01-llm-first-repository.md), [WI-02](work-items/wi-02-workspace-scaffold.md) | — | 2 in-progress |
+| 2 | mvp | PG-02: Core platform services | videofactsai/marketing-agents | [WI-03](work-items/wi-03-tenancy-contracts-entities.md), [WI-04](work-items/wi-04-consent-events-costs.md), [WI-05](work-items/wi-05-operator-console.md) | PG-01 | 3 planned |
+| 3 | mvp | PG-03: Prospect discovery end to end | videofactsai/marketing-agents | [WI-06](work-items/wi-06-discovery-pipeline.md), [WI-07](work-items/wi-07-scoring-review-export.md) | PG-02 | 2 planned |
+| 3 | mvp | PG-04: Onboarding, gateway, and approvals | videofactsai/marketing-agents | [WI-08](work-items/wi-08-onboarding-agent.md), [WI-09](work-items/wi-09-gateway-approvals.md) | PG-02 | 2 planned |
+| 4 | mvp | PG-05: Outreach and inbound response | videofactsai/marketing-agents | [WI-10](work-items/wi-10-creative-compliance.md), [WI-11](work-items/wi-11-conversation-agent.md) | PG-03, PG-04 | 2 planned |
+| 5 | mvp | PG-06: Measurement and weekly report | videofactsai/marketing-agents | [WI-12](work-items/wi-12-measurement-report.md) | PG-05 | 1 planned |
 
 Why each group has this shape:
 

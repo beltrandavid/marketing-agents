@@ -68,9 +68,9 @@ The reviewer runs as a separate model call with its own prompt and sees sources,
 
 ### WI-10-T02: A draft without a passing verdict cannot be requested
 
-- **Preconditions/input:** A draft with a fix verdict.
-- **Action:** Request a send.
-- **Expected result:** The request is refused before reaching the gateway.
+- **Preconditions/input:** Three drafts: one with a fix verdict, one with an escalate verdict, and one with no verdict.
+- **Action:** Request a send for each.
+- **Expected result:** Each request is refused before reaching the gateway.
 - **Implementation/location:** Vitest. Selector name: `msf WI-10-T02`.
 
 ## Delivery

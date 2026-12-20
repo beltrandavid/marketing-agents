@@ -6,7 +6,7 @@
     {
       "id": "PG-01",
       "title": "LLM-first repository bootstrap",
-      "repository": "beltrandavid/marketing-agents",
+      "repository": "videofactsai/marketing-agents",
       "step": 1,
       "tier": "mvp",
       "depends_on": [],
@@ -19,7 +19,7 @@
     {
       "id": "PG-02",
       "title": "Core platform services",
-      "repository": "beltrandavid/marketing-agents",
+      "repository": "videofactsai/marketing-agents",
       "step": 2,
       "tier": "mvp",
       "depends_on": [
@@ -35,7 +35,7 @@
     {
       "id": "PG-03",
       "title": "Prospect discovery end to end",
-      "repository": "beltrandavid/marketing-agents",
+      "repository": "videofactsai/marketing-agents",
       "step": 3,
       "tier": "mvp",
       "depends_on": [
@@ -50,7 +50,7 @@
     {
       "id": "PG-04",
       "title": "Onboarding, gateway, and approvals",
-      "repository": "beltrandavid/marketing-agents",
+      "repository": "videofactsai/marketing-agents",
       "step": 3,
       "tier": "mvp",
       "depends_on": [
@@ -65,7 +65,7 @@
     {
       "id": "PG-05",
       "title": "Outreach and inbound response",
-      "repository": "beltrandavid/marketing-agents",
+      "repository": "videofactsai/marketing-agents",
       "step": 4,
       "tier": "mvp",
       "depends_on": [
@@ -81,7 +81,7 @@
     {
       "id": "PG-06",
       "title": "Measurement and weekly report",
-      "repository": "beltrandavid/marketing-agents",
+      "repository": "videofactsai/marketing-agents",
       "step": 5,
       "tier": "mvp",
       "depends_on": [
@@ -366,6 +366,22 @@
           "selector": {
             "runner": "vitest",
             "name": "msf WI-04-T03"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-04-T04",
+          "kind": "integration",
+          "requirements": [
+            "REQ-004",
+            "REQ-005",
+            "REQ-015"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-04-T04"
           },
           "command": null,
           "latestEvidence": null
