@@ -13,6 +13,7 @@ depends_on:
 required_reading:
 - ../kickoff.md#req-027-imported-outcome-signals-produce-a-versioned-propensity-score
 - ../design.md#account-maps-activity-and-propensity-scores
+- ../../../engineering/database.md
 - ../sources/2026-12-20-agent-negotiator-design-fit.md#discount-propensity
 tests:
 - id: WI-22-T01

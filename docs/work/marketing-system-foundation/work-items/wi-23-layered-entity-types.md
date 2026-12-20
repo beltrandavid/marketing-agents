@@ -96,8 +96,8 @@ Follow the design's entity types section. Resolution order is base, industry anc
 ### WI-23-T04: An industry change waits for an explicit upgrade
 
 - **Preconditions/input:** A tenant pinned to `weddings.venue` version 1 with stored records, and version 2 making a new field required.
-- **Action:** Publish version 2, write a record, then preview and apply the upgrade.
-- **Expected result:** Writes still validate against version 1; the preview lists records missing the new field; applying moves the pin and writes an event.
+- **Action:** Publish version 2 and a new version of its parent `weddings.business`, write a record, then preview and apply the upgrade.
+- **Expected result:** Writes still validate against version 1 and its pinned parent; the preview lists records missing the new field; applying moves the pin and writes an event.
 - **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-23-T04`.
 
 ## Delivery

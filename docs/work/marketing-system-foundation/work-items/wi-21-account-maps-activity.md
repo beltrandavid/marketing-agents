@@ -95,9 +95,9 @@ Follow the design's account map section and the Database Guide. The migration is
 
 ### WI-21-T03: Status rules mark active, unknown, and departed
 
-- **Preconditions/input:** Observations inside and outside a 90-day window, a newer staff-page snapshot without one person, and a bounce event.
+- **Preconditions/input:** Observations inside and outside a 90-day window, a newer staff-page snapshot without one person, a source listing the person at a second organization, and a bounce event.
 - **Action:** Compute statuses.
-- **Expected result:** Active, unknown, and departed as REQ-026 defines; the bounced address is not reachable; nothing becomes active without an observation in the window.
+- **Expected result:** Active, unknown, and departed as REQ-026 defines; the second organization adds a role without ending the first; the bounced address is not reachable; nothing becomes active without an observation in the window.
 - **Implementation/location:** Vitest. Selector name: `msf WI-21-T03`.
 
 ### WI-21-T04: One person at two organizations goes to review and keeps both roles
