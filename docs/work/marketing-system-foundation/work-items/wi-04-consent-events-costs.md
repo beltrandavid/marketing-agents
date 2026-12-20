@@ -49,7 +49,7 @@ tests:
     name: msf WI-04-T04
 evidence:
   - scenarios: [WI-04-T01, WI-04-T02, WI-04-T03, WI-04-T04]
-    revision: "606892f34751464601862ce2250ee6e1f0a6cd08"
+    revision: "98baf1fb0e39efcf98db35aecb8f9a3ccc9effe3"
     date: "2026-12-20"
     environment: "Local container, Node 22.23.5, Docker postgis/postgis:17-3.5"
     result: pass
