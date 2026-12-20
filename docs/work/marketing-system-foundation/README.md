@@ -28,7 +28,7 @@ delivery_groups:
     title: Prospect discovery end to end
     repository: videofactsai/marketing-agents
     depends_on: [PG-02]
-    rationale: Demanding slice. Sources, crawler, research loop, scorer, evidence review, and export form one working capability on two unrelated tenants. Read the source registry's lawful-use rules, the model-output validation, and the scorer first.
+    rationale: Demanding slice. Sources, crawler, research loop, scorer, evidence review, and export form one working capability on two unrelated tenants, with the entity types and account maps that discovery writes into. Read the source registry's lawful-use rules, the layer resolution rules, the model-output validation, and the scorer first.
   - id: PG-04
     title: Onboarding, gateway, and approvals
     repository: videofactsai/marketing-agents

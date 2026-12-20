@@ -181,7 +181,7 @@ Consumer AudienceSpecs producing named contacts from consented marketplaces, pub
 
 - **Actor and trigger:** an operator, or an agent through a service, asks for the people at one organization or a set of related organizations, such as a dealer group and its rooftops.
 - **Preconditions:** discovery has written people, their roles, and their contact points for the tenant.
-- **Expected behavior:** a person can hold roles at several organizations over time. Each role keeps the title as found plus a normalized function, seniority, and decision role (decision maker, influencer, user, or unknown), with provenance. The tenant's AudienceSpec names the roles it targets and maps them to those generic fields, so shared code stays free of industry terms. Organizations link to each other with typed relationships, such as parent and franchise, and carry an address, a PostGIS point, and an open or closed status. The account map groups an organization's people by function and decision role and shows each contact point with its status.
+- **Expected behavior:** a person can hold roles at several organizations over time. Each role keeps the title as found plus a normalized function, seniority, and decision role (decision maker, influencer, user, or unknown), with provenance. The organization's entity type (REQ-028) defines the role taxonomy and maps it to those generic fields, and the AudienceSpec selects the roles it targets, so shared code stays free of industry terms. Organizations link to each other with typed relationships, such as parent and franchise, and carry an address, a PostGIS point, and an open or closed status. The account map groups an organization's people by function and decision role and shows each contact point with its status.
 - **Failure behavior:** a role without a source is rejected. A title that does not map to the tenant's taxonomy keeps its raw title and an unknown function rather than a guess. Ambiguous person matches go to the review queue.
 - **Acceptance:** for a fixture dealer group with two rooftops, the account map lists every decision maker per rooftop and at group level, from one query and with no dealership-specific code.
 
@@ -199,6 +199,14 @@ Consumer AudienceSpecs producing named contacts from consented marketplaces, pub
 - **Expected behavior:** imports are validated, tenant-scoped, and kept with their source and import time. A deterministic, versioned scorer computes the tenant's propensity rubric from imported outcomes and from market signals that work before any outcome exists, shrinking small samples toward the organization's and its parent's averages. Each score stores its value, confidence, feature breakdown, and scorer version, beside any fit score on the same entity.
 - **Failure behavior:** records whose external IDs match nothing go to review and are not scored. An entity with too little data shows a low-confidence score rather than a confident one.
 - **Acceptance:** for a fixture import, the ranking is reproducible, a representative with one outcome does not outrank one with many similar outcomes, and every score shows the evidence behind it.
+
+### REQ-028: Entity types inherit fields from industry layers and tenant layers
+
+- **Actor and trigger:** an admin defines or changes an industry layer; an operator sets a tenant's layer; discovery or an operator writes an organization, person, or lead of a given type.
+- **Preconditions:** the base fields every entity has (identity, location, provenance, consent links) exist and stay fixed.
+- **Expected behavior:** an entity type, such as `weddings.venue` or `automotive.franchised_dealer`, is built from layers. Industry layers are versioned definitions that can inherit from a parent industry and add fields, a role taxonomy, and default fit criteria. A tenant layer pins one industry layer version and can add fields, hide inherited ones, mark them required, and add or remove allowed values. The resolved type validates every write; extra values are stored with the same per-field provenance as base fields. Changing an industry layer never changes a tenant until an operator upgrades its pin.
+- **Failure behavior:** a layer that changes a field's type, overrides a base field, or creates an inheritance cycle is rejected at save. A write with an unknown or invalid field is rejected with a field error. An upgrade that would make stored records invalid lists them for review before it applies.
+- **Acceptance:** a wedding photographer tenant targeting venues sees inherited venue fields plus its own, the Agent Negotiator tenant sees dealership fields, and neither needs code or a migration of its own.
 
 ## Constraints and risks
 
@@ -224,3 +232,4 @@ None. Decided on 2026-12-20 (see the design's Decisions):
 - 2026-12-20: data-vendor cap set at $100 a month; REQ-012 now requires separate, warmed outreach domains for every tenant.
 - 2026-12-20: hosts and outreach sending stack approved by the owner.
 - 2026-12-20: added REQ-025 to REQ-027 for the Agent Negotiator tenant (account maps, active status, and imported propensity scores), from the owner's request and the design-fit review in the design's Decisions. The schema changes ship as a new migration in PG-03; REQ-027 ships in PG-07.
+- 2026-12-20: added REQ-028 (entity types built from industry and tenant layers), from the owner's question about per-business schemas inheriting from an industry; ships in PG-03 with WI-23. REQ-025's role taxonomy now comes from the entity type.

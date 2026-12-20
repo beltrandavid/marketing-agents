@@ -44,7 +44,8 @@
       "members": [
         "WI-06",
         "WI-07",
-        "WI-21"
+        "WI-21",
+        "WI-23"
       ],
       "pullRequest": null
     },
@@ -1069,7 +1070,8 @@
       "delivery_group": "PG-03",
       "depends_on": [
         "WI-04",
-        "WI-05"
+        "WI-05",
+        "WI-23"
       ],
       "requirements": [
         "REQ-025",
@@ -1188,6 +1190,80 @@
           ],
           "path": null,
           "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-23",
+      "title": "Entity types inherit fields from industry layers and tenant layers",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-23-layered-entity-types.md",
+      "tier": "mvp",
+      "status": "planned",
+      "delivery_group": "PG-03",
+      "depends_on": [
+        "WI-04"
+      ],
+      "requirements": [
+        "REQ-028"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-23-T01",
+          "kind": "unit",
+          "requirements": [
+            "REQ-028"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-23-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-23-T02",
+          "kind": "unit",
+          "requirements": [
+            "REQ-028"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-23-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-23-T03",
+          "kind": "integration",
+          "requirements": [
+            "REQ-028"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-23-T03"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-23-T04",
+          "kind": "integration",
+          "requirements": [
+            "REQ-028"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-23-T04"
+          },
           "command": null,
           "latestEvidence": null
         }

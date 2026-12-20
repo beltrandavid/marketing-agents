@@ -11,6 +11,7 @@ requirements: &id001
 depends_on:
 - WI-04
 - WI-05
+- WI-23
 required_reading:
 - ../kickoff.md#req-025-account-maps-show-who-holds-which-role-at-an-organization
 - ../kickoff.md#req-026-contacts-roles-and-organizations-show-whether-they-are-still-active
@@ -62,7 +63,7 @@ Operators read account maps in the console; Discovery writes roles, relationship
 
 ## What
 
-Delivers REQ-025 and REQ-026: one additive migration with Employment, OrganizationRelationship, organization address, point, and status, contact-point deliverability, person review items, and the Score table; repository functions for them with tenant scoping and provenance; deterministic status rules; an account-map query and console view for one organization or a group of related ones. Excludes re-verification scheduling beyond an operator re-running discovery for an organization, and any industry-specific role names in shared code.
+Delivers REQ-025 and REQ-026: one additive migration with Employment, OrganizationRelationship, organization address, point, and status, contact-point deliverability, person review items, and the Score table; repository functions for them with tenant scoping and provenance; deterministic status rules; an account-map query and console view for one organization or a group of related ones. Role taxonomies come from the entity types in WI-23. Excludes re-verification scheduling beyond an operator re-running discovery for an organization, and any industry-specific role names in shared code.
 
 ## When
 
@@ -70,7 +71,7 @@ After PG-02 merges and before WI-06 writes people, so discovery writes the new s
 
 ## Where
 
-Planned: a new migration in `packages/db/migrations/`, `packages/db/src/schema.ts`, `packages/db/src/repositories/entities.ts`, `packages/core/src/contracts/` (role taxonomy in AudienceSpec), and an account-map page under `apps/web/app/(console)/`.
+Planned: a new migration in `packages/db/migrations/`, `packages/db/src/schema.ts`, `packages/db/src/repositories/entities.ts`, `packages/core/src/contracts/` (AudienceSpec role selection), and an account-map page under `apps/web/app/(console)/`.
 
 ## How
 
@@ -85,11 +86,11 @@ Follow the design's account map section and the Database Guide. The migration is
 - **Expected result:** Decision makers grouped per rooftop and at group level; the unmapped title shows its raw text with function unknown; another tenant's records never appear.
 - **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-21-T01`.
 
-### WI-21-T02: Tenant role taxonomy maps titles without shared industry code
+### WI-21-T02: Entity-type role taxonomies map titles without shared industry code
 
-- **Preconditions/input:** An AudienceSpec mapping "General Sales Manager" and "Dealer Principal" to generic fields, and a second spec for a non-automotive tenant.
+- **Preconditions/input:** An automotive entity type whose role taxonomy maps "General Sales Manager" and "Dealer Principal" to generic fields, and a wedding venue type with its own taxonomy.
 - **Action:** Normalize titles under each spec.
-- **Expected result:** Each title maps by its own spec only; validation rejects a mapping to an unknown enum value.
+- **Expected result:** Each title maps by its own type's taxonomy only; validation rejects a mapping to an unknown enum value and an AudienceSpec role missing from the taxonomy.
 - **Implementation/location:** Vitest. Selector name: `msf WI-21-T02`.
 
 ### WI-21-T03: Status rules mark active, unknown, and departed

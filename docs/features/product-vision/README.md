@@ -70,6 +70,7 @@ Every record carries `tenant_id`, its creator (agent and version, or a person), 
 | Campaign | Objective, audiences, offer, channels, assets, budget, experiments, UTM scheme, status. Every touch and spend references one. | Strategy |
 | Organization, Person, ContactPoint, Lead | Entities with provenance. A ContactPoint records how it was obtained, what use it permits, and whether it still works. A Lead carries stage, score with scorer version and evidence, and next action. | Discovery; Lead stage by Conversation |
 | Employment, OrganizationRelationship | Who holds which role where, with function, seniority, decision role, and active status; typed links such as parent company and franchise. Together they form a tenant's account maps. | Discovery |
+| EntityType layers | Field sets, role taxonomies, and fit defaults per industry, inherited by industry and adjusted per tenant. Industry layers are reviewed data files, not code; tenant layers are versioned contracts. | Admins (industry); operators (tenant) |
 | Score, OutcomeSignal | Versioned scores per entity (fit, propensity) with confidence and breakdown; append-only outcomes imported from a tenant's own systems. | Scoring service; Import service |
 | Consent | Append-only basis, purpose, channel, jurisdiction, evidence, expiry, revocation. | Gateway and inbound capture |
 | Touchpoint and Event | Append-only record of actions and outcomes with campaign, experiment, asset, and gateway decision. | Gateway and Measurement |
