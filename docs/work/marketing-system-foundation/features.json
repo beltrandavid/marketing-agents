@@ -115,7 +115,11 @@
           "path": null,
           "selector": null,
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "date": "2026-12-20"
+          }
         },
         {
           "id": "WI-01-T02",
@@ -129,11 +133,15 @@
             "name": "msf WI-01-T02"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "date": "2026-12-20"
+          }
         }
       ],
-      "passes": false,
-      "complete": false
+      "passes": true,
+      "complete": true
     },
     {
       "id": "WI-02",
@@ -159,7 +167,11 @@
             "name": "msf WI-02-T01"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "date": "2026-12-20"
+          }
         },
         {
           "id": "WI-02-T02",
@@ -173,7 +185,11 @@
             "name": "msf WI-02-T02"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "date": "2026-12-20"
+          }
         },
         {
           "id": "WI-02-T03",
@@ -184,11 +200,15 @@
           "path": null,
           "selector": null,
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "date": "2026-12-20"
+          }
         }
       ],
-      "passes": false,
-      "complete": false
+      "passes": true,
+      "complete": true
     },
     {
       "id": "WI-03",

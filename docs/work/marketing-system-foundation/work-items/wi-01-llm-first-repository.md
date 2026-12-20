@@ -23,7 +23,21 @@ tests:
   selector:
     runner: vitest
     name: msf WI-01-T02
-evidence: []
+evidence:
+  - scenarios: [WI-01-T01]
+    revision: "fcce111c4873cc6463bad6af09bfe307f133d0bb"
+    date: "2026-12-20"
+    environment: "Local container, Node 22.23.5, npm 10.9.9, no database"
+    result: pass
+    source: "npm run docs:check"
+    limitations: "Local run before the planning handoff was added; CI has not run yet."
+  - scenarios: [WI-01-T02]
+    revision: "fcce111c4873cc6463bad6af09bfe307f133d0bb"
+    date: "2026-12-20"
+    environment: "Local container, Node 22.23.5, npm 10.9.9, no database"
+    result: pass
+    source: "npx vitest run -t 'msf WI-0'"
+    limitations: "Local run; CI has not run yet."
 ---
 
 # WI-01: Repository routes agents through the documentation contract
@@ -77,4 +91,5 @@ The verbatim import sits in the first commit, verified by its sha256 manifest; t
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
 - **Deployment/release:** Local development only until hosting is decided.
 - **Documentation:** Update the affected feature entry when delivered.
+- **Planning handoff:** [planning-handoff-2026-12-20.md](../evidence/planning-handoff-2026-12-20.md)
 - **Remaining limitations:** None beyond the open decisions in the kickoff.

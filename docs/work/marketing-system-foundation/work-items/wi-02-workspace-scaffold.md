@@ -30,7 +30,21 @@ tests:
 - id: WI-02-T03
   requirements: *id001
   kind: static
-evidence: []
+evidence:
+  - scenarios: [WI-02-T01, WI-02-T02]
+    revision: "fcce111c4873cc6463bad6af09bfe307f133d0bb"
+    date: "2026-12-20"
+    environment: "Local container, Node 22.23.5, npm 10.9.9, no database"
+    result: pass
+    source: "npx vitest run -t 'msf WI-0'"
+    limitations: "Local run; CI has not run yet."
+  - scenarios: [WI-02-T03]
+    revision: "fcce111c4873cc6463bad6af09bfe307f133d0bb"
+    date: "2026-12-20"
+    environment: "Local container, Node 22.23.5, npm 10.9.9, no database"
+    result: pass
+    source: "npm run lint && npm run typecheck"
+    limitations: "Local run; next build also succeeded locally. CI has not run yet."
 ---
 
 # WI-02: Workspace builds, lints, and tests in CI
