@@ -29,6 +29,8 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
   it("rounds sub-unit charges up, so tiny charges still count against a cap", async () => {
     expect(chargeUnits(0.00004)).toBe(1n);
     expect(chargeUnits(0.3)).toBe(3000n);
+    expect(chargeUnits(1e-11)).toBe(1n);
+    expect(chargeUnits(0)).toBe(0n);
     const ctx = await makeTenant(handle);
     const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 0 });
     const result = await reserveCost(handle.db, ctx, reservation(run.id, "tiny", 0.00004));
@@ -57,6 +59,8 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
     const booked = await reserveCost(handle.db, ctx, reservation(run.id, "over"));
     if (!booked.ok) throw new Error("setup");
     expect(await settleCost(handle.db, ctx, booked.reservationId, 5)).toEqual({ overrunUsd: "4.9000" });
+    // A repeated settlement reports what was recorded the first time.
+    expect(await settleCost(handle.db, ctx, booked.reservationId, 0.01)).toEqual({ overrunUsd: "4.9000" });
     expect(await runSpendUsd(handle.db, ctx, run.id)).toBe("5.0000");
     expect(await listEvents(handle.db, ctx, { type: "cost.overrun", runId: run.id })).toHaveLength(1);
   });
@@ -64,8 +68,11 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
   it("refuses every billable call while the tenant's kill switch is on", async () => {
     const ctx = await makeTenant(handle);
     const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 1 });
+    expect(await reserveCost(handle.db, ctx, reservation(run.id, "before"))).toMatchObject({ ok: true });
     await setKillSwitch(handle.db, ctx, true);
     expect(await reserveCost(handle.db, ctx, reservation(run.id, "stopped"))).toMatchObject({ ok: false, scope: "kill_switch" });
+    // Replaying a reservation made before the switch was engaged is refused too.
+    expect(await reserveCost(handle.db, ctx, reservation(run.id, "before"))).toMatchObject({ ok: false, scope: "kill_switch" });
     await setKillSwitch(handle.db, ctx, false);
     expect(await reserveCost(handle.db, ctx, reservation(run.id, "resumed"))).toMatchObject({ ok: true });
   });

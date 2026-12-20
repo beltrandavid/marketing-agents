@@ -96,6 +96,23 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
     await expect(resolveOrganizationReview(handle.db, tenant, item!.id, { action: "create" })).rejects.toBeInstanceOf(ValidationError);
   });
 
+  it("refuses to merge a candidate whose key belongs to another organization", async () => {
+    const tenant = await makeTenant(handle);
+    const a = await writeOrganization(handle.db, tenant, {
+      fields: sourced("https://a.example/", { name: "Alpha Venue", domain: "a.example", registryId: "REG-A" }),
+    });
+    await writeOrganization(handle.db, tenant, { fields: sourced("https://b.example/", { name: "Beta Venue", domain: "b.example" }) });
+    const mixed = await writeOrganization(handle.db, tenant, {
+      fields: sourced("https://mixed.example/", { name: "Alpha Venue", domain: "b.example", registryId: "REG-A" }),
+    });
+    expect(mixed.outcome).toBe("review");
+    if (a.outcome !== "created") throw new Error("setup");
+    const [item] = await listOpenReviewItems(handle.db, tenant);
+    await expect(
+      resolveOrganizationReview(handle.db, tenant, item!.id, { action: "merge", organizationId: a.organizationId }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
   it("promotes a newly sourced domain to a merge key", async () => {
     const tenant = await makeTenant(handle);
     const created = await writeOrganization(handle.db, tenant, { fields: sourced("https://a.example/", { name: "Lakeside Lodge" }) });

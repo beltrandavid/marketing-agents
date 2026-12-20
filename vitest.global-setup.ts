@@ -32,13 +32,9 @@ export default async function setup(project: TestProject) {
   } finally {
     await admin.end();
   }
-  const url = new URL(adminUrl);
-  url.pathname = `/${TEST_DATABASE}`;
-  await runMigrations(url.toString());
-  project.provide("databaseUrl", url.toString());
 
-  // Drop only this run's database when the run ends.
-  return async () => {
+  // Drop only this run's database: at the end of the run, or right away if setup fails.
+  const dropDatabase = async () => {
     const cleanup = new pg.Client({ connectionString: adminUrl });
     await cleanup.connect();
     try {
@@ -47,4 +43,15 @@ export default async function setup(project: TestProject) {
       await cleanup.end();
     }
   };
+
+  const url = new URL(adminUrl);
+  url.pathname = `/${TEST_DATABASE}`;
+  try {
+    await runMigrations(url.toString());
+  } catch (error) {
+    await dropDatabase().catch(() => undefined);
+    throw error;
+  }
+  project.provide("databaseUrl", url.toString());
+  return dropDatabase;
 }

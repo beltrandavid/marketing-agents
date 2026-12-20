@@ -38,10 +38,9 @@ export function toUnits(amount: string | number): bigint {
  * as at least one unit, so many tiny charges cannot add up to zero recorded spend.
  */
 export function chargeUnits(amount: number): bigint {
-  const scaled = amount * Number(UNITS);
-  let units = Math.round(scaled);
-  if (units < scaled - 1e-6) units += 1;
-  return BigInt(units);
+  if (amount <= 0) return 0n;
+  // The small tolerance absorbs float noise (0.3 * 10000 = 3000.0000000000005); any positive amount is at least one unit.
+  return BigInt(Math.max(1, Math.ceil(amount * Number(UNITS) - 1e-6)));
 }
 
 export function fromUnits(units: bigint): string {
@@ -225,23 +224,10 @@ export async function reserveCost(
       .where(and(eq(runs.tenantId, ctx.tenantId), eq(runs.id, request.runId)))
       .for("update");
 
-    const [existing] = await tx
-      .select()
-      .from(costEntries)
-      .where(and(eq(costEntries.tenantId, ctx.tenantId), eq(costEntries.idempotencyKey, request.idempotencyKey)));
-    if (existing) {
-      // A replay must be the same request; a reused key for anything else would skip that budget check.
-      const same =
-        existing.entryType === "reservation" &&
-        existing.runId === request.runId &&
-        existing.agent === request.agent &&
-        existing.category === request.category &&
-        toUnits(existing.amountUsd) === amount;
-      if (!same) {
-        throw new VersionConflictError(`Idempotency key ${request.idempotencyKey} was already used for a different cost entry`);
-      }
-      return { ok: true, reservationId: existing.id, replayed: true };
-    }
+    const [tenant] = await tx
+      .select({ cap: tenants.monthlyCostCapUsd, killSwitch: tenants.killSwitch })
+      .from(tenants)
+      .where(eq(tenants.id, ctx.tenantId));
 
     const refuseAt = async (
       scope: Exclude<ReservationResult, { ok: true }>["scope"],
@@ -264,14 +250,28 @@ export async function reserveCost(
       return result;
     };
 
-    if (run!.status !== "running") return refuseAt("run_not_running", null, null);
-
-    const [tenant] = await tx
-      .select({ cap: tenants.monthlyCostCapUsd, killSwitch: tenants.killSwitch })
-      .from(tenants)
-      .where(eq(tenants.id, ctx.tenantId));
-    // The kill switch stops every billable call for the tenant, checked under the tenant lock.
+    // The kill switch stops every billable call for the tenant, replays included, under the tenant lock.
     if (tenant?.killSwitch) return refuseAt("kill_switch", null, null);
+
+    const [existing] = await tx
+      .select()
+      .from(costEntries)
+      .where(and(eq(costEntries.tenantId, ctx.tenantId), eq(costEntries.idempotencyKey, request.idempotencyKey)));
+    if (existing) {
+      // A replay must be the same request; a reused key for anything else would skip that budget check.
+      const same =
+        existing.entryType === "reservation" &&
+        existing.runId === request.runId &&
+        existing.agent === request.agent &&
+        existing.category === request.category &&
+        toUnits(existing.amountUsd) === amount;
+      if (!same) {
+        throw new VersionConflictError(`Idempotency key ${request.idempotencyKey} was already used for a different cost entry`);
+      }
+      return { ok: true, reservationId: existing.id, replayed: true };
+    }
+
+    if (run!.status !== "running") return refuseAt("run_not_running", null, null);
 
     const [runSpent] = await tx
       .select({ total: sql<string>`coalesce(sum(${costEntries.amountUsd}), 0)::text` })
@@ -345,8 +345,8 @@ export async function settleCost(
   if (reservation.entryType !== "reservation") throw new VersionConflictError("Only a reservation can be settled");
   const actual = chargeUnits(actualUsd);
   const difference = actual - toUnits(reservation.amountUsd);
-  const overrunUsd = difference > 0n ? fromUnits(difference) : null;
-  await db.transaction(async (tx) => {
+  const overrunOf = (adjustment: bigint) => (adjustment > 0n ? fromUnits(adjustment) : null);
+  return db.transaction(async (tx) => {
     // One adjustment per reservation (unique index), so a repeated settlement changes nothing.
     const inserted = await tx
       .insert(costEntries)
@@ -363,7 +363,21 @@ export async function settleCost(
       })
       .onConflictDoNothing()
       .returning({ id: costEntries.id });
-    if (inserted.length === 0) return;
+    if (inserted.length === 0) {
+      // Already settled: report what was recorded then, not what this repeat call passed.
+      const [settled] = await tx
+        .select({ amountUsd: costEntries.amountUsd })
+        .from(costEntries)
+        .where(
+          and(
+            eq(costEntries.tenantId, ctx.tenantId),
+            eq(costEntries.reservationId, reservationId),
+            eq(costEntries.entryType, "adjustment"),
+          ),
+        );
+      return { overrunUsd: overrunOf(toUnits(settled!.amountUsd)) };
+    }
+    const overrunUsd = overrunOf(difference);
     await recordEvent(tx, ctx, {
       type: "cost.settled",
       runId: reservation.runId ?? undefined,
@@ -380,8 +394,8 @@ export async function settleCost(
         payload: { reservedUsd: reservation.amountUsd, actualUsd: fromUnits(actual), overrunUsd, agent: reservation.agent },
       });
     }
+    return { overrunUsd };
   });
-  return { overrunUsd };
 }
 
 export async function runSpendUsd(db: Queryable, ctx: TenantContext, runId: string): Promise<string> {

@@ -372,12 +372,14 @@ async function promoteIdentityKeys(
     .from(organizations)
     .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, organizationId)));
   if (!target) throw new ValidationError([{ path: "organizationId", message: "That organization is not in this tenant" }]);
+  // Every supplied key must be free of other organizations, even one the target already has a
+  // value for: a candidate whose domain belongs to B cannot be merged into A.
+  await assertIdentityKeysFree(tx, ctx, identity, organizationId);
   const missing: IdentityKeys = {
     normalizedDomain: target.normalizedDomain ? null : identity.normalizedDomain,
     registryId: target.registryId ? null : identity.registryId,
     placeId: target.placeId ? null : identity.placeId,
   };
-  await assertIdentityKeysFree(tx, ctx, missing, organizationId);
   const updates = Object.fromEntries(Object.entries(missing).filter(([, value]) => value)) as Partial<IdentityKeys>;
   if (Object.keys(updates).length === 0) return null;
   const [row] = await tx
