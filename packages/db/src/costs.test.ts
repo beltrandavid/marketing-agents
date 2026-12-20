@@ -30,6 +30,8 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
     expect(chargeUnits(0.00004)).toBe(1n);
     expect(chargeUnits(0.3)).toBe(3000n);
     expect(chargeUnits(1e-11)).toBe(1n);
+    expect(chargeUnits(0.00010000001)).toBe(2n);
+    expect(chargeUnits(123.4567)).toBe(1234567n);
     expect(chargeUnits(0)).toBe(0n);
     const ctx = await makeTenant(handle);
     const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 0 });

@@ -39,8 +39,12 @@ export function toUnits(amount: string | number): bigint {
  */
 export function chargeUnits(amount: number): bigint {
   if (amount <= 0) return 0n;
-  // The small tolerance absorbs float noise (0.3 * 10000 = 3000.0000000000005); any positive amount is at least one unit.
-  return BigInt(Math.max(1, Math.ceil(amount * Number(UNITS) - 1e-6)));
+  const scaled = amount * Number(UNITS);
+  const nearest = Math.round(scaled);
+  // Only float noise (0.3 * 10000 = 3000.0000000000005) snaps to the nearest unit; anything above it rounds up.
+  const noise = Number.EPSILON * Math.max(1, Math.abs(scaled)) * 4;
+  const units = Math.abs(scaled - nearest) <= noise ? nearest : Math.ceil(scaled);
+  return BigInt(Math.max(1, units));
 }
 
 export function fromUnits(units: bigint): string {
