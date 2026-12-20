@@ -3,6 +3,13 @@ import { getTenant, listContracts, TenantRequiredError, type ContractVersionRow,
 import { notFound } from "next/navigation";
 import { db } from "./db";
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Ids in URLs are checked before any query, so a malformed one is a 404, not a database error. */
+export function isUuid(value: string): boolean {
+  return UUID.test(value);
+}
+
 export function contractLabel(row: Pick<ContractVersionRow, "kind" | "data" | "contractId">): string {
   const name = (row.data as { name?: unknown }).name;
   return typeof name === "string" && name ? name : `${contractKindLabels[row.kind]} ${row.contractId.slice(0, 8)}`;

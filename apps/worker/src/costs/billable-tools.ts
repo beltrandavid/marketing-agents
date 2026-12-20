@@ -9,8 +9,14 @@ import type { CostCategory } from "@marketing-agents/db";
 export interface BillableTool<Input = unknown, Output = unknown> {
   name: string;
   category: CostCategory;
-  /** The most one call can cost; reserved before the call. */
+  /** The most one call can cost; reserved before the call. A call that costs more halts its run. */
   estimateUsd: number;
+  /**
+   * True only when the provider itself drops a repeated request with the same idempotency key.
+   * Otherwise a call interrupted mid-flight (a worker crash) is not retried, because the provider
+   * may already have charged for it.
+   */
+  providerDeduplicates?: boolean;
   call: (input: Input, context: { idempotencyKey: string }) => Promise<{ output: Output; costUsd: number }>;
 }
 

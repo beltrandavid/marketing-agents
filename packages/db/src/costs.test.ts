@@ -1,0 +1,79 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { DatabaseHandle } from "./client";
+import { ValidationError, VersionConflictError } from "./errors";
+import { chargeUnits, reserveCost, runSpendUsd, settleCost, startRun } from "./repositories/costs";
+import { listEvents, recordEvent } from "./repositories/events";
+import { setKillSwitch } from "./repositories/tenants";
+import { makeTenant, openTestDatabase } from "./testing";
+
+let handle: DatabaseHandle;
+
+beforeAll(() => {
+  handle = openTestDatabase();
+});
+
+afterAll(async () => {
+  await handle?.close();
+});
+
+const reservation = (runId: string, key: string, amountUsd = 0.1) => ({
+  runId,
+  agent: "test-agent",
+  category: "model" as const,
+  amountUsd,
+  idempotencyKey: key,
+  description: "cost edge case",
+});
+
+describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
+  it("rounds sub-unit charges up, so tiny charges still count against a cap", async () => {
+    expect(chargeUnits(0.00004)).toBe(1n);
+    expect(chargeUnits(0.3)).toBe(3000n);
+    const ctx = await makeTenant(handle);
+    const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 0 });
+    const result = await reserveCost(handle.db, ctx, reservation(run.id, "tiny", 0.00004));
+    expect(result).toMatchObject({ ok: false, scope: "run" });
+  });
+
+  it("replays a key only for the same request, and keeps :settle for settlements", async () => {
+    const ctx = await makeTenant(handle);
+    const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 1 });
+    const other = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 1 });
+    const first = await reserveCost(handle.db, ctx, reservation(run.id, "same-key"));
+    expect(await reserveCost(handle.db, ctx, reservation(run.id, "same-key"))).toMatchObject({ ok: true, replayed: true });
+    await expect(reserveCost(handle.db, ctx, reservation(other.id, "same-key"))).rejects.toBeInstanceOf(VersionConflictError);
+    await expect(reserveCost(handle.db, ctx, reservation(run.id, "same-key", 0.2))).rejects.toBeInstanceOf(VersionConflictError);
+    await expect(reserveCost(handle.db, ctx, reservation(run.id, "same-key:settle"))).rejects.toBeInstanceOf(ValidationError);
+
+    if (!first.ok) throw new Error("setup");
+    await settleCost(handle.db, ctx, first.reservationId, 0.05);
+    await settleCost(handle.db, ctx, first.reservationId, 0.07);
+    expect(await runSpendUsd(handle.db, ctx, run.id)).toBe("0.0500");
+  });
+
+  it("records an overrun in full and reports it to the caller", async () => {
+    const ctx = await makeTenant(handle);
+    const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 1 });
+    const booked = await reserveCost(handle.db, ctx, reservation(run.id, "over"));
+    if (!booked.ok) throw new Error("setup");
+    expect(await settleCost(handle.db, ctx, booked.reservationId, 5)).toEqual({ overrunUsd: "4.9000" });
+    expect(await runSpendUsd(handle.db, ctx, run.id)).toBe("5.0000");
+    expect(await listEvents(handle.db, ctx, { type: "cost.overrun", runId: run.id })).toHaveLength(1);
+  });
+
+  it("refuses every billable call while the tenant's kill switch is on", async () => {
+    const ctx = await makeTenant(handle);
+    const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 1 });
+    await setKillSwitch(handle.db, ctx, true);
+    expect(await reserveCost(handle.db, ctx, reservation(run.id, "stopped"))).toMatchObject({ ok: false, scope: "kill_switch" });
+    await setKillSwitch(handle.db, ctx, false);
+    expect(await reserveCost(handle.db, ctx, reservation(run.id, "resumed"))).toMatchObject({ ok: true });
+  });
+
+  it("rejects an event that names another tenant's run", async () => {
+    const a = await makeTenant(handle);
+    const b = await makeTenant(handle);
+    const runB = await startRun(handle.db, b, { kind: "test", agent: "test-agent", costCapUsd: 1 });
+    await expect(recordEvent(handle.db, a, { type: "test.linked", runId: runB.id })).rejects.toThrow();
+  });
+});

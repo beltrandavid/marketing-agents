@@ -360,30 +360,6 @@ export const suppressions = pgTable(
   ],
 );
 
-export const events = pgTable(
-  "events",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    tenantId: tenantId().references(() => tenants.id),
-    type: text("type").notNull(),
-    actorKind: text("actor_kind", { enum: ["operator", "agent", "service", "system"] }).notNull(),
-    actorId: text("actor_id").notNull(),
-    actorVersion: text("actor_version"),
-    subjectType: text("subject_type"),
-    subjectId: text("subject_id"),
-    campaignId: uuid("campaign_id"),
-    runId: uuid("run_id"),
-    payload: jsonb("payload").notNull().default({}),
-    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
-    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index("events_type_idx").on(t.tenantId, t.type, t.recordedAt),
-    index("events_run_idx").on(t.tenantId, t.runId),
-    check("events_type_shape", sql`${t.type} ~ '^[a-z][a-z_]*\\.[a-z][a-z_]*$'`),
-  ],
-);
-
 export const runs = pgTable(
   "runs",
   {
@@ -407,6 +383,31 @@ export const runs = pgTable(
   ],
 );
 
+export const events = pgTable(
+  "events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId().references(() => tenants.id),
+    type: text("type").notNull(),
+    actorKind: text("actor_kind", { enum: ["operator", "agent", "service", "system"] }).notNull(),
+    actorId: text("actor_id").notNull(),
+    actorVersion: text("actor_version"),
+    subjectType: text("subject_type"),
+    subjectId: text("subject_id"),
+    campaignId: uuid("campaign_id"),
+    runId: uuid("run_id"),
+    payload: jsonb("payload").notNull().default({}),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("events_type_idx").on(t.tenantId, t.type, t.recordedAt),
+    index("events_run_idx").on(t.tenantId, t.runId),
+    foreignKey({ name: "events_run_id_fk", columns: [t.tenantId, t.runId], foreignColumns: [runs.tenantId, runs.id] }),
+    check("events_type_shape", sql`${t.type} ~ '^[a-z][a-z_]*\\.[a-z][a-z_]*$'`),
+  ],
+);
+
 export const costEntries = pgTable(
   "cost_entries",
   {
@@ -427,6 +428,9 @@ export const costEntries = pgTable(
     uniqueIndex("cost_entries_idempotency_key").on(t.tenantId, t.idempotencyKey),
     index("cost_entries_run_idx").on(t.tenantId, t.runId),
     index("cost_entries_month_idx").on(t.tenantId, t.recordedAt),
+    // The platform-wide data-vendor sum runs under a global lock, so it must not scan other categories.
+    index("cost_entries_vendor_month_idx").on(t.recordedAt).where(sql`${t.category} = 'data_vendor'`),
+    uniqueIndex("cost_entries_one_settlement").on(t.tenantId, t.reservationId).where(sql`${t.entryType} = 'adjustment'`),
     foreignKey({ name: "cost_entries_run_id_fk", columns: [t.tenantId, t.runId], foreignColumns: [runs.tenantId, runs.id] }),
     check("cost_entries_reservation_positive", sql`${t.entryType} <> 'reservation' OR ${t.amountUsd} >= 0`),
     check("cost_entries_adjustment_link", sql`${t.entryType} <> 'adjustment' OR ${t.reservationId} IS NOT NULL`),

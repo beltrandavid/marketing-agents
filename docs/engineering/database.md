@@ -8,7 +8,7 @@ Postgres 17 with PostGIS, run locally through Docker Compose (`npm run db:up`). 
 
 - `npm run db:generate` writes a migration from schema changes; review the SQL before committing it, and add `SET LOCAL lock_timeout` and `statement_timeout` at its top.
 - `npm run db:migrate` applies pending migrations to `DBOS_SYSTEM_DATABASE_URL`, or `DATABASE_URL` when that is unset (use Neon's direct URL, not the pooled one).
-- Tests create a fresh `marketing_agents_test` database on the server named by `TEST_DATABASE_URL` (default: the local Docker database) and migrate it from scratch on every run.
+- Each test run creates its own `marketing_agents_test_<pid>_<random>` database on the server named by `TEST_DATABASE_URL` (default: the local Docker database), migrates it from scratch, and drops it at the end, so parallel runs do not interfere.
 
 ## Rules
 

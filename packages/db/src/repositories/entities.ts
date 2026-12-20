@@ -104,20 +104,20 @@ interface OrganizationIdentity {
   placeId: string | null;
 }
 
-function organizationIdentity(fields: SourcedField[]): OrganizationIdentity {
-  const name = fieldValue(fields, "name")!;
+type IdentityKeys = Pick<OrganizationIdentity, "normalizedDomain" | "registryId" | "placeId">;
+
+function identityKeys(fields: SourcedField[]): IdentityKeys {
   const domainInput = fieldValue(fields, "domain") ?? fieldValue(fields, "website");
   const normalizedDomain = domainInput ? normalizeDomain(domainInput) : null;
   if (domainInput && !normalizedDomain) {
     throw new ValidationError([{ path: "fields.domain", message: "Not a domain or website address" }]);
   }
-  return {
-    name,
-    normalizedName: normalizeOrganizationName(name),
-    normalizedDomain,
-    registryId: fieldValue(fields, "registryId") ?? null,
-    placeId: fieldValue(fields, "placeId") ?? null,
-  };
+  return { normalizedDomain, registryId: fieldValue(fields, "registryId") ?? null, placeId: fieldValue(fields, "placeId") ?? null };
+}
+
+function organizationIdentity(fields: SourcedField[]): OrganizationIdentity {
+  const name = fieldValue(fields, "name")!;
+  return { name, normalizedName: normalizeOrganizationName(name), ...identityKeys(fields) };
 }
 
 async function lockOrganizations(tx: Transaction, tenantId: string) {
@@ -244,6 +244,7 @@ export async function addOrganizationFields(
   const fields = parseFields(input.fields, []);
   await getOrganization(db, ctx, id);
   return db.transaction(async (tx) => {
+    await lockOrganizations(tx, ctx.tenantId);
     const name = fieldValue(fields, "name");
     const conditions = [eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, id)];
     if (input.expectedVersion !== undefined) conditions.push(eq(organizations.version, input.expectedVersion));
@@ -257,9 +258,11 @@ export async function addOrganizationFields(
       .where(and(...conditions))
       .returning();
     if (!row) throw new VersionConflictError(`Organization ${id} changed since version ${input.expectedVersion}`);
+    // A newly sourced domain, registry ID, or place ID becomes a merge key, as in writeOrganization.
+    const promoted = await promoteIdentityKeys(tx, ctx, id, identityKeys(fields));
     await insertProvenance(tx, ctx, "organization", id, fields);
     await recordEvent(tx, ctx, { type: "organization.updated", subjectType: "organization", subjectId: id });
-    return row;
+    return promoted ?? row;
   });
 }
 
@@ -309,6 +312,7 @@ export async function resolveOrganizationReview(
       await insertProvenance(tx, ctx, "organization", organizationId, fields);
     } else if (decision.action === "create") {
       const identity = organizationIdentity(fields);
+      await assertIdentityKeysFree(tx, ctx, identity);
       const [created] = await tx
         .insert(organizations)
         .values({ tenantId: ctx.tenantId, ...identity, createdBy: createdBy(ctx) })
@@ -336,35 +340,52 @@ export async function resolveOrganizationReview(
  * Fill an organization's missing identity keys from a merged candidate, as the automatic merge does.
  * Existing keys are kept. A key that another organization in the tenant already holds is a conflict.
  */
-async function promoteIdentityKeys(tx: Transaction, ctx: TenantContext, organizationId: string, identity: OrganizationIdentity) {
+/** Refuse identity keys that another organization in the tenant already holds. */
+async function assertIdentityKeysFree(tx: Transaction, ctx: TenantContext, identity: IdentityKeys, exceptId?: string) {
+  const keys = [
+    ["normalizedDomain", organizations.normalizedDomain, identity.normalizedDomain],
+    ["registryId", organizations.registryId, identity.registryId],
+    ["placeId", organizations.placeId, identity.placeId],
+  ] as const;
+  for (const [name, column, candidate] of keys) {
+    if (!candidate) continue;
+    const [holder] = await tx
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(and(eq(organizations.tenantId, ctx.tenantId), eq(column, candidate)));
+    if (holder && holder.id !== exceptId) {
+      throw new ValidationError([
+        { path: `fields.${name}`, message: `Organization ${holder.id} already has this ${name}; merge into it or reject the item` },
+      ]);
+    }
+  }
+}
+
+async function promoteIdentityKeys(
+  tx: Transaction,
+  ctx: TenantContext,
+  organizationId: string,
+  identity: IdentityKeys,
+): Promise<OrganizationRow | null> {
   const [target] = await tx
     .select()
     .from(organizations)
     .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, organizationId)));
   if (!target) throw new ValidationError([{ path: "organizationId", message: "That organization is not in this tenant" }]);
-  const keys = [
-    ["normalizedDomain", organizations.normalizedDomain, identity.normalizedDomain, target.normalizedDomain],
-    ["registryId", organizations.registryId, identity.registryId, target.registryId],
-    ["placeId", organizations.placeId, identity.placeId, target.placeId],
-  ] as const;
-  const updates: Partial<Record<"normalizedDomain" | "registryId" | "placeId", string>> = {};
-  for (const [name, column, candidate, existing] of keys) {
-    if (!candidate || existing) continue;
-    const [holder] = await tx
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(and(eq(organizations.tenantId, ctx.tenantId), eq(column, candidate)));
-    if (holder && holder.id !== organizationId) {
-      throw new ValidationError([
-        { path: `fields.${name}`, message: `Organization ${holder.id} already has this ${name}; resolve that conflict first` },
-      ]);
-    }
-    updates[name] = candidate;
-  }
-  await tx
+  const missing: IdentityKeys = {
+    normalizedDomain: target.normalizedDomain ? null : identity.normalizedDomain,
+    registryId: target.registryId ? null : identity.registryId,
+    placeId: target.placeId ? null : identity.placeId,
+  };
+  await assertIdentityKeysFree(tx, ctx, missing, organizationId);
+  const updates = Object.fromEntries(Object.entries(missing).filter(([, value]) => value)) as Partial<IdentityKeys>;
+  if (Object.keys(updates).length === 0) return null;
+  const [row] = await tx
     .update(organizations)
     .set({ ...updates, updatedAt: sql`now()`, version: sql`${organizations.version} + 1` })
-    .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, organizationId)));
+    .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, organizationId)))
+    .returning();
+  return row!;
 }
 
 /** JSON columns hold dates as ISO strings; turn provenance timestamps back into dates before validation. */
@@ -454,6 +475,10 @@ export async function writeContactPoint(
   if (value.organizationId) await getOrganization(db, ctx, value.organizationId);
   if (value.personId) await getPerson(db, ctx, value.personId);
   const normalizedValue = normalizeContactValue(value.channel, value.value);
+  if (!/[\p{L}\p{N}]/u.test(normalizedValue)) {
+    // Values like "unknown" for a phone would all collapse to one empty key and share consent history.
+    throw new ValidationError([{ path: "value", message: `That is not a usable ${value.channel} value` }]);
+  }
   const sourced: SourcedField[] = [{ field: "value", value: value.value, provenance: value.provenance }];
   return db.transaction(async (tx) => {
     const inserted = await tx

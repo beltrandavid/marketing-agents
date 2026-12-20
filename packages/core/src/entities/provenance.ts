@@ -56,7 +56,8 @@ export function normalizeOrganizationName(name: string): string {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/&/g, " and ")
-    .replace(/[^a-z0-9]+/g, " ")
+    // Keep letters and digits of every script, so 東京ホテル and 大阪会場 stay distinct.
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
     // Only trailing legal forms: "Solutions LLC" matches "Solutions", but "Corp Solutions" stays distinct.
     .replace(/(\s+(inc|llc|ltd|llp|corp|corporation|co|company|limited|gmbh|sa|sarl))+$/, "")
@@ -67,5 +68,15 @@ export function normalizeContactValue(channel: string, value: string): string {
   const trimmed = value.trim();
   if (channel === "email") return trimmed.toLowerCase();
   if (channel === "phone") return trimmed.replace(/[^\d+]/g, "");
-  return trimmed.replace(/\s+/g, " ").toLowerCase();
+  // A URL keeps the case of its path and query (form ids and handles can be case-sensitive);
+  // only the scheme and host, which are case-insensitive, are lowercased.
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol === "http:" || url.protocol === "https:") {
+      return `${url.protocol}//${url.host}${url.pathname}${url.search}${url.hash}`;
+    }
+  } catch {
+    // Not a URL: fall through.
+  }
+  return trimmed.replace(/\s+/g, " ");
 }

@@ -96,10 +96,10 @@ export interface ConsentState {
   suppressions: readonly SuppressionView[];
 }
 
+// Equal effective times fall back to ledger order. recorded_at is the transaction's start time, so
+// a transaction that started earlier can commit later; the sequence reflects insertion order.
 const byTime = (a: ConsentRecordView, b: ConsentRecordView) =>
-  a.effectiveAt.getTime() - b.effectiveAt.getTime() ||
-  a.recordedAt.getTime() - b.recordedAt.getTime() ||
-  a.sequence - b.sequence;
+  a.effectiveAt.getTime() - b.effectiveAt.getTime() || a.sequence - b.sequence;
 
 export function canContact(state: ConsentState, channel: ContactChannel, purpose: ContactPurpose, at: Date): ContactDecision {
   const { contactPoint } = state;

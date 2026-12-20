@@ -3,6 +3,7 @@ import type { DatabaseHandle } from "./client";
 import { ValidationError, VersionConflictError } from "./errors";
 import { saveContract } from "./repositories/contracts";
 import {
+  addOrganizationFields,
   createLead,
   getOrganization,
   listOpenReviewItems,
@@ -76,6 +77,50 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
     await expect(
       resolveOrganizationReview(handle.db, ctx, item!.id, { action: "merge", organizationId: target.id }),
     ).rejects.toBeInstanceOf(VersionConflictError);
+  });
+
+  it("refuses to create an organization whose identity key another one holds", async () => {
+    const tenant = await makeTenant(handle);
+    const first = await writeOrganization(handle.db, tenant, {
+      fields: sourced("https://a.example/", { name: "Seaside Barn", domain: "seaside.example" }),
+    });
+    const second = await writeOrganization(handle.db, tenant, {
+      fields: sourced("https://b.example/", { name: "Hilltop Hall", registryId: "CA-777" }),
+    });
+    expect([first.outcome, second.outcome]).toEqual(["created", "created"]);
+    const conflict = await writeOrganization(handle.db, tenant, {
+      fields: sourced("https://c.example/", { name: "Seaside Barn", domain: "seaside.example", registryId: "CA-777" }),
+    });
+    expect(conflict.outcome).toBe("review");
+    const [item] = await listOpenReviewItems(handle.db, tenant);
+    await expect(resolveOrganizationReview(handle.db, tenant, item!.id, { action: "create" })).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("promotes a newly sourced domain to a merge key", async () => {
+    const tenant = await makeTenant(handle);
+    const created = await writeOrganization(handle.db, tenant, { fields: sourced("https://a.example/", { name: "Lakeside Lodge" }) });
+    if (created.outcome !== "created") throw new Error("setup");
+    await addOrganizationFields(handle.db, tenant, created.organizationId, {
+      fields: sourced("https://lakeside.example/", { domain: "lakeside.example" }),
+    });
+    const again = await writeOrganization(handle.db, tenant, {
+      fields: sourced("https://dir.example/", { name: "Lakeside Lodge & Events", domain: "lakeside.example" }),
+    });
+    expect(again).toMatchObject({ outcome: "merged", organizationId: created.organizationId });
+  });
+
+  it("rejects a contact value that normalizes to nothing", async () => {
+    const target = (await listOrganizations(handle.db, ctx))[0]!;
+    await expect(
+      writeContactPoint(handle.db, ctx, {
+        organizationId: target.id,
+        channel: "phone",
+        value: "unknown",
+        obtainedVia: "published_on_business_site",
+        permittedUses: ["service"],
+        provenance: externalSource("https://reviews.example/"),
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
   });
 
   it("only links a lead to an audience spec of the same tenant", async () => {

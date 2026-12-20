@@ -39,7 +39,11 @@ export default async function TenantPage({ params }: { params: Promise<{ tenantI
       </p>
 
       <section className="card stack" aria-labelledby="kill-switch">
-        <h2 id="kill-switch">Kill switch: {tenant.killSwitch ? "on (all external actions stopped)" : "off"}</h2>
+        <h2 id="kill-switch">Kill switch: {tenant.killSwitch ? "on" : "off"}</h2>
+        <p className="muted">
+          While it is on, every billable call (model, data vendor, send) for this tenant is refused. Outreach sends
+          will also pass through this check once the action gateway ships (PG-04).
+        </p>
         {operator.role === "admin" ? (
           <form action={setKillSwitchAction.bind(null, tenant.id, !tenant.killSwitch)}>
             <button type="submit" className={tenant.killSwitch ? "secondary" : undefined}>

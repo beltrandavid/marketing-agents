@@ -35,7 +35,10 @@ export function createdBy(ctx: TenantContext): string {
 
 /**
  * Record that a caller asked for a record outside its tenant (or one that does not exist), then throw.
- * The event is written in the caller's own tenant and committed on its own, so it survives the refusal.
+ * The event is written in the caller's own tenant. Repository functions check access before they
+ * open a write transaction, so the event commits on its own and survives the refusal. A caller that
+ * wraps these reads in its own transaction rolls the event back with it; do not do that where the
+ * audit record matters.
  */
 export async function refuse(
   db: Queryable,

@@ -128,7 +128,6 @@ export const offerSchema = z
     name: text,
     businessProfileId: contractId,
     valueProposition: text,
-    audienceSpecIds: z.array(contractId).default([]),
     terms: optionalText,
     callToAction: text,
     leadMagnet: optionalText,
@@ -189,9 +188,10 @@ export const contractReferenceFields: Record<ContractKind, Record<string, { kind
     businessProfileId: { kind: "business_profile", many: false },
     offerIds: { kind: "offer", many: true },
   },
+  // References point one way only (an audience lists its offers; an offer does not list its
+  // audiences), so any exported set can be imported in dependency order.
   offer: {
     businessProfileId: { kind: "business_profile", many: false },
-    audienceSpecIds: { kind: "audience_spec", many: true },
   },
   campaign: {
     businessProfileId: { kind: "business_profile", many: false },

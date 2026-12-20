@@ -2,7 +2,7 @@ import { contractKindLabels, describeContractFields, formValuesFromData } from "
 import { AccessRefusedError, getContract } from "@marketing-agents/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { contractLabel, referenceOptions, tenantOr404 } from "../../../../../../lib/console-data";
+import { contractLabel, isUuid, referenceOptions, tenantOr404 } from "../../../../../../lib/console-data";
 import { db } from "../../../../../../lib/db";
 import { operatorContext, requireOperator } from "../../../../../../lib/session";
 import { approveContractAction } from "../../actions";
@@ -13,6 +13,7 @@ export default async function ContractPage({ params }: { params: Promise<{ tenan
   const { tenantId, contractId } = await params;
   const ctx = operatorContext(operator, tenantId);
   const tenant = await tenantOr404(ctx);
+  if (!isUuid(contractId)) notFound();
   const contract = await getContract(db(), ctx, contractId).catch((error) => {
     if (error instanceof AccessRefusedError) notFound();
     throw error;

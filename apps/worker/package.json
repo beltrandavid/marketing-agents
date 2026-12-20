@@ -12,6 +12,7 @@
     "@dbos-inc/dbos-sdk": "^5.9.0",
     "@marketing-agents/core": "0.0.0",
     "@marketing-agents/db": "0.0.0",
+    "drizzle-orm": "^0.45.4",
     "pg": "^8.23.1"
   },
   "devDependencies": {

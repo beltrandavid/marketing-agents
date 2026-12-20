@@ -1,5 +1,5 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
-import { appendRunResult, getRun, listEvents, reserveCost, runSpendUsd, startRun, type DatabaseHandle, type TenantContext } from "@marketing-agents/db";
+import { appendRunResult, getRun, listEvents, recordEvent, reserveCost, runSpendUsd, startRun, type DatabaseHandle, type TenantContext } from "@marketing-agents/db";
 import { makeTenant, openTestDatabase, testAgent } from "@marketing-agents/db/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inject } from "vitest";
@@ -20,6 +20,22 @@ registerBillableTool({
     // Hold the call open briefly so concurrent workflows overlap.
     await new Promise((resolve) => setTimeout(resolve, 50));
     return { output: { looked_up: input }, costUsd: 0.3 };
+  },
+});
+
+registerBillableTool({
+  name: "fake.pricey",
+  category: "model",
+  estimateUsd: 0.1,
+  call: async () => ({ output: "expensive", costUsd: 0.5 }),
+});
+
+registerBillableTool({
+  name: "fake.throws-string",
+  category: "model",
+  estimateUsd: 0.01,
+  call: async () => {
+    throw "plain string failure";
   },
 });
 
@@ -104,10 +120,47 @@ describe("msf WI-04-T03: a run stops cleanly at its cost cap", () => {
   });
 });
 
+describe("msf WI-04-T03: failure handling", () => {
+  it("halts the run when a call costs more than its stated maximum, recording the full cost", async () => {
+    const ctx = await makeTenant(handle);
+    const run = await newRun(ctx);
+    const result = await meteredRun({ ...base(ctx, run.id), tool: "fake.pricey", inputs: [1, 2] });
+    expect(result).toEqual({ status: "halted", calls: 1, reason: "cost_overrun" });
+    expect(await runSpendUsd(handle.db, ctx, run.id)).toBe("0.5000");
+    expect(await listEvents(handle.db, ctx, { type: "cost.overrun", runId: run.id })).toHaveLength(1);
+  });
+
+  it("counts a rejection that is not an Error as a tool failure", async () => {
+    const ctx = await makeTenant(handle);
+    const run = await newRun(ctx);
+    const result = await meteredRun({ ...base(ctx, run.id), tool: "fake.throws-string", inputs: [1, 2, 3] });
+    expect(result).toEqual({ status: "halted", calls: 0, reason: "circuit_open" });
+    const failures = await listEvents(handle.db, ctx, { type: "tool.failed", runId: run.id });
+    expect(failures[0]!.payload).toMatchObject({ error: "plain string failure" });
+  });
+
+  it("does not call a provider again after an interrupted attempt it cannot deduplicate", async () => {
+    const ctx = await makeTenant(handle);
+    const run = await newRun(ctx);
+    const workflowID = `interrupted-${run.id}`;
+    // What a crash mid-call leaves behind: the started marker, but no checkpointed result.
+    await recordEvent(handle.db, ctx, { type: "tool.called", runId: run.id, payload: { callId: `${workflowID}:0` } });
+    executed = 0;
+    const result = await (
+      await DBOS.startWorkflow(meteredRun, { workflowID })({ ...base(ctx, run.id), tool: "fake.lookup", inputs: ["a", "b"] })
+    ).getResult();
+    expect(executed).toBe(1);
+    expect(result).toEqual({ status: "completed", calls: 1 });
+    const failures = await listEvents(handle.db, ctx, { type: "tool.failed", runId: run.id });
+    expect(failures[0]!.payload).toMatchObject({ index: 0, error: expect.stringMatching(/may have been charged/) });
+  });
+});
+
 describe("msf WI-04-T04: concurrent calls cannot overspend the cost cap", () => {
   it("lets at most three of four simultaneous 0.30 calls run under a 1.00 cap", async () => {
     const ctx = await makeTenant(handle);
-    const run = await newRun(ctx);
+    // A run shared by several workflows names an owner that finishes it.
+    const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 1, workflowId: "coordinator" });
     executed = 0;
     const handles = await Promise.all(
       ["w", "x", "y", "z"].map((name) => DBOS.startWorkflow(meteredRun)({ ...base(ctx, run.id), tool: "fake.lookup", inputs: [name] })),

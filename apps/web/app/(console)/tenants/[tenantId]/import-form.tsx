@@ -6,14 +6,14 @@ import { importContractAction, type ImportState } from "./actions";
 export function ImportContractForm({ tenantId }: { tenantId: string }) {
   const [state, action, pending] = useActionState<ImportState, FormData>(importContractAction.bind(null, tenantId), {});
   return (
-    <form action={action} className="stack" style={{ maxWidth: 560 }}>
+    <form key={state.attempt ?? 0} action={action} className="stack" style={{ maxWidth: 560 }}>
       <label>
         Exported file
         <input type="file" name="file" accept="application/json,.json" />
       </label>
       <label>
         Or paste the JSON
-        <textarea name="json" rows={5} />
+        <textarea name="json" rows={5} defaultValue={state.json ?? ""} />
       </label>
       {state.formError ? (
         <p role="alert" className="error">

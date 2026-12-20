@@ -3,13 +3,18 @@ import type { Actor } from "@marketing-agents/core";
 import {
   appendRunResult,
   finishRun,
+  getRun,
   recordEvent,
   reserveCost,
   settleCost,
+  schema,
   tenantContext,
 } from "@marketing-agents/db";
+import { and, eq, sql } from "drizzle-orm";
 import { billableTool } from "../costs/billable-tools";
 import { workerDatabase } from "../runtime";
+
+const { events } = schema;
 
 /**
  * A durable loop over billable tool calls for one run, with cost caps and a circuit breaker
@@ -32,95 +37,242 @@ export interface MeteredRunInput {
 export type MeteredRunResult =
   | { status: "completed"; calls: number }
   | { status: "capped"; calls: number; scope: string }
-  | { status: "halted"; calls: number; reason: "circuit_open" };
+  | { status: "halted"; calls: number; reason: "circuit_open" | "cost_overrun" }
+  | { status: "failed"; calls: number; error: string };
 
-type CallOutcome = { ok: true; output: unknown; costUsd: number } | { ok: false; error: string };
+type CallOutcome =
+  | { ok: true; output: unknown; costUsd: number }
+  | { ok: false; error: string };
 
-async function meteredRunWorkflow(input: MeteredRunInput): Promise<MeteredRunResult> {
+function errorText(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).slice(0, 500);
+}
+
+/**
+ * Whether an earlier attempt of this call already reached the provider. DBOS re-runs a step whose
+ * result was not checkpointed (a worker crash mid-call), so a marker written before the call
+ * tells the retry that the provider may already have charged.
+ */
+async function markCallStarted(
+  ctx: ReturnType<typeof tenantContext>,
+  runId: string,
+  callId: string,
+): Promise<boolean> {
+  const { db } = workerDatabase();
+  const earlier = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.tenantId, ctx.tenantId),
+        eq(events.runId, runId),
+        eq(events.type, "tool.called"),
+        sql`${events.payload}->>'callId' = ${callId}`,
+      ),
+    )
+    .limit(1);
+  if (earlier.length > 0) return true;
+  await recordEvent(db, ctx, {
+    type: "tool.called",
+    runId,
+    payload: { callId },
+  });
+  return false;
+}
+
+async function meteredRunWorkflow(
+  input: MeteredRunInput,
+): Promise<MeteredRunResult> {
   const ctx = tenantContext(input.tenantId, input.actor);
   const tool = billableTool(input.tool);
   const threshold = input.breakerThreshold ?? 3;
   const workflowId = DBOS.workflowID!;
   let calls = 0;
-  let consecutiveFailures = 0;
-
-  for (const [index, toolInput] of input.inputs.entries()) {
-    const idempotencyKey = `${workflowId}:${index}`;
-    const reservation = await DBOS.runStep(
-      () =>
-        reserveCost(workerDatabase().db, ctx, {
-          runId: input.runId,
-          agent: input.agent,
-          category: tool.category,
-          amountUsd: tool.estimateUsd,
-          idempotencyKey,
-          description: `${tool.name} call ${index}`,
-        }),
-      { name: `reserve-${index}` },
-    );
-    if (!reservation.ok) {
-      await DBOS.runStep(() => finishRun(workerDatabase().db, ctx, input.runId, "capped", reservation.scope), {
-        name: "finish-capped",
-      });
-      return { status: "capped", calls, scope: reservation.scope };
-    }
-
-    // The call step only wraps the tool, so a failure here is the tool's own failure.
-    const outcome: CallOutcome = await DBOS.runStep(
-      async () => {
-        try {
-          const { output, costUsd } = await tool.call(toolInput, { idempotencyKey });
-          return { ok: true, output, costUsd } as const;
-        } catch (error) {
-          return { ok: false, error: (error as Error).message.slice(0, 500) } as const;
-        }
-      },
-      { name: `call-${index}` },
-    );
-
-    // Recording is a separate, retried step: a database error is never counted as a tool failure,
-    // and a retry cannot add the same call's result twice.
+  try {
+    return await runCalls();
+  } catch (error) {
+    // A step that still fails after its retries (for example the database is down): mark the run
+    // failed so the console does not show it running forever. Results saved so far are kept.
+    const message = errorText(error);
     await DBOS.runStep(
-      async () => {
-        if (outcome.ok) {
-          await settleCost(workerDatabase().db, ctx, reservation.reservationId, outcome.costUsd);
-          await appendRunResult(workerDatabase().db, ctx, input.runId, { callId: idempotencyKey, index, output: outcome.output });
-        } else {
-          // A failed call may still have been billed, so its reservation stays as spent.
-          await recordEvent(workerDatabase().db, ctx, {
-            type: "tool.failed",
-            runId: input.runId,
-            payload: { tool: tool.name, index, error: outcome.error },
-          });
-        }
+      () =>
+        finishRun(
+          workerDatabase().db,
+          ctx,
+          input.runId,
+          "failed",
+          message.slice(0, 200),
+        ),
+      {
+        name: "finish-failed",
+        retriesAllowed: true,
+        maxAttempts: 10,
+        intervalSeconds: 2,
+        backoffRate: 2,
       },
-      { name: `record-${index}`, retriesAllowed: true, maxAttempts: 5, intervalSeconds: 1, backoffRate: 2 },
     );
-
-    if (outcome.ok) {
-      calls += 1;
-      consecutiveFailures = 0;
-      continue;
-    }
-    consecutiveFailures += 1;
-    if (consecutiveFailures >= threshold) {
-      await DBOS.runStep(
-        async () => {
-          await recordEvent(workerDatabase().db, ctx, {
-            type: "circuit.opened",
-            runId: input.runId,
-            payload: { tool: tool.name, consecutiveFailures },
-          });
-          await finishRun(workerDatabase().db, ctx, input.runId, "halted", "circuit_open");
-        },
-        { name: "finish-halted" },
-      );
-      return { status: "halted", calls, reason: "circuit_open" };
-    }
+    return { status: "failed", calls, error: message };
   }
 
-  await DBOS.runStep(() => finishRun(workerDatabase().db, ctx, input.runId, "completed"), { name: "finish-completed" });
-  return { status: "completed", calls };
+  async function runCalls(): Promise<MeteredRunResult> {
+    let consecutiveFailures = 0;
+
+    for (const [index, toolInput] of input.inputs.entries()) {
+      const idempotencyKey = `${workflowId}:${index}`;
+      const reservation = await DBOS.runStep(
+        () =>
+          reserveCost(workerDatabase().db, ctx, {
+            runId: input.runId,
+            agent: input.agent,
+            category: tool.category,
+            amountUsd: tool.estimateUsd,
+            idempotencyKey,
+            description: `${tool.name} call ${index}`,
+          }),
+        { name: `reserve-${index}` },
+      );
+      if (!reservation.ok) {
+        await DBOS.runStep(
+          () =>
+            finishRun(
+              workerDatabase().db,
+              ctx,
+              input.runId,
+              "capped",
+              reservation.scope,
+            ),
+          {
+            name: "finish-capped",
+          },
+        );
+        return { status: "capped", calls, scope: reservation.scope };
+      }
+
+      // The call step only wraps the tool, so a failure here is the tool's own failure.
+      const outcome: CallOutcome = await DBOS.runStep(
+        async (): Promise<CallOutcome> => {
+          const retried = await markCallStarted(
+            ctx,
+            input.runId,
+            idempotencyKey,
+          );
+          if (retried && !tool.providerDeduplicates) {
+            // The provider may have charged already and would not recognise the key; calling again
+            // could pay twice outside the reservation. Count it as a failure and keep the reservation.
+            return {
+              ok: false,
+              error:
+                "An earlier attempt of this call may have been charged; not retried",
+            };
+          }
+          try {
+            const { output, costUsd } = await tool.call(toolInput, {
+              idempotencyKey,
+            });
+            return { ok: true, output, costUsd };
+          } catch (error) {
+            return { ok: false, error: errorText(error) };
+          }
+        },
+        { name: `call-${index}` },
+      );
+
+      // Recording is a separate, retried step: a database error is never counted as a tool failure,
+      // and a retry cannot add the same call's result twice.
+      const overrunUsd = await DBOS.runStep(
+        async (): Promise<string | null> => {
+          if (outcome.ok) {
+            const settled = await settleCost(
+              workerDatabase().db,
+              ctx,
+              reservation.reservationId,
+              outcome.costUsd,
+            );
+            await appendRunResult(workerDatabase().db, ctx, input.runId, {
+              callId: idempotencyKey,
+              index,
+              output: outcome.output,
+            });
+            return settled.overrunUsd;
+          } else {
+            // A failed call may still have been billed, so its reservation stays as spent.
+            await recordEvent(workerDatabase().db, ctx, {
+              type: "tool.failed",
+              runId: input.runId,
+              payload: { tool: tool.name, index, error: outcome.error },
+            });
+            return null;
+          }
+        },
+        {
+          name: `record-${index}`,
+          retriesAllowed: true,
+          maxAttempts: 5,
+          intervalSeconds: 1,
+          backoffRate: 2,
+        },
+      );
+
+      if (outcome.ok) {
+        calls += 1;
+        consecutiveFailures = 0;
+        if (overrunUsd) {
+          // The tool cost more than its stated maximum, so its estimates cannot be trusted for the cap.
+          await DBOS.runStep(
+            () =>
+              finishRun(
+                workerDatabase().db,
+                ctx,
+                input.runId,
+                "halted",
+                "cost_overrun",
+              ),
+            {
+              name: "finish-overrun",
+            },
+          );
+          return { status: "halted", calls, reason: "cost_overrun" };
+        }
+        continue;
+      }
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= threshold) {
+        await DBOS.runStep(
+          async () => {
+            await recordEvent(workerDatabase().db, ctx, {
+              type: "circuit.opened",
+              runId: input.runId,
+              payload: { tool: tool.name, consecutiveFailures },
+            });
+            await finishRun(
+              workerDatabase().db,
+              ctx,
+              input.runId,
+              "halted",
+              "circuit_open",
+            );
+          },
+          { name: "finish-halted" },
+        );
+        return { status: "halted", calls, reason: "circuit_open" };
+      }
+    }
+
+    // A run shared by several workflows names its owner in workflow_id, and only the owner (or the
+    // sole workflow of a run with no owner) marks it completed; a cap or a halt stops it for all.
+    await DBOS.runStep(
+      async () => {
+        const run = await getRun(workerDatabase().db, ctx, input.runId);
+        if (run.workflowId === null || run.workflowId === workflowId) {
+          await finishRun(workerDatabase().db, ctx, input.runId, "completed");
+        }
+      },
+      { name: "finish-completed" },
+    );
+    return { status: "completed", calls };
+  }
 }
 
-export const meteredRun = DBOS.registerWorkflow(meteredRunWorkflow, { name: "meteredRun" });
+export const meteredRun = DBOS.registerWorkflow(meteredRunWorkflow, {
+  name: "meteredRun",
+});

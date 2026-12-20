@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Queryable } from "../client";
 import { ValidationError, VersionConflictError } from "../errors";
@@ -33,6 +33,17 @@ export function toUnits(amount: string | number): bigint {
   return match[1] ? -units : units;
 }
 
+/**
+ * A charge in units, rounded up: an amount finer than a ten-thousandth of a dollar still counts
+ * as at least one unit, so many tiny charges cannot add up to zero recorded spend.
+ */
+export function chargeUnits(amount: number): bigint {
+  const scaled = amount * Number(UNITS);
+  let units = Math.round(scaled);
+  if (units < scaled - 1e-6) units += 1;
+  return BigInt(units);
+}
+
 export function fromUnits(units: bigint): string {
   const negative = units < 0n;
   const abs = negative ? -units : units;
@@ -40,6 +51,20 @@ export function fromUnits(units: bigint): string {
 }
 
 const usdSchema = z.number().nonnegative().finite();
+
+/**
+ * This budget month's spend for the given filter. An adjustment counts in the month of the
+ * reservation it settles, so a reservation made in one month and settled in the next cannot free
+ * budget in the second month.
+ */
+async function monthSpendUnits(db: Queryable, filter: SQL): Promise<bigint> {
+  const result = await db.execute<{ total: string }>(sql`
+    SELECT coalesce(sum(e.amount_usd), 0)::text AS total
+    FROM cost_entries e
+    LEFT JOIN cost_entries r ON r.id = e.reservation_id
+    WHERE ${filter} AND coalesce(r.recorded_at, e.recorded_at) >= date_trunc('month', now())`);
+  return toUnits(result.rows[0]!.total);
+}
 
 export async function startRun(
   db: Database,
@@ -106,6 +131,7 @@ export async function appendRunResult(
 ): Promise<void> {
   requireTenant(ctx, "appendRunResult");
   if (!result.callId) throw new ValidationError([{ path: "callId", message: "A result needs the call's id" }]);
+  await getRun(db, ctx, runId);
   await db
     .update(runs)
     .set({ partialResults: sql`${runs.partialResults} || ${JSON.stringify([result])}::jsonb` })
@@ -151,8 +177,12 @@ export const reservationInputSchema = z
     agent: z.string().min(1),
     category: z.enum(["model", "data_vendor", "send"]),
     amountUsd: usdSchema,
-    /** Unique per tenant. Retrying with the same key returns the first reservation. */
-    idempotencyKey: z.string().min(1).max(200),
+    /** Unique per tenant. Retrying with the same key and details returns the first reservation. */
+    idempotencyKey: z
+      .string()
+      .min(1)
+      .max(200)
+      .refine((key) => !key.endsWith(":settle"), "The suffix :settle is kept for settlements"),
     description: z.string().min(1).max(500),
   })
   .strict();
@@ -163,12 +193,10 @@ export type ReservationResult =
   | { ok: true; reservationId: string; replayed: boolean }
   | {
       ok: false;
-      scope: "run" | "tenant_month" | "platform_data_vendor_month" | "run_not_running";
+      scope: "run" | "tenant_month" | "platform_data_vendor_month" | "run_not_running" | "kill_switch";
       capUsd: string | null;
       spentUsd: string | null;
     };
-
-const monthStart = sql`date_trunc('month', now())`;
 
 /** Reserve the estimated cost of one billable call, or refuse with the cap that stops it. */
 export async function reserveCost(
@@ -181,7 +209,7 @@ export async function reserveCost(
   if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error));
   const request = parsed.data;
   await getRun(db, ctx, request.runId);
-  const amount = toUnits(request.amountUsd);
+  const amount = chargeUnits(request.amountUsd);
   // Fixed in code on purpose: no caller can raise the platform-wide data-vendor cap.
   const vendorCap = toUnits(DEFAULT_DATA_VENDOR_MONTHLY_CAP_USD);
 
@@ -198,10 +226,22 @@ export async function reserveCost(
       .for("update");
 
     const [existing] = await tx
-      .select({ id: costEntries.id })
+      .select()
       .from(costEntries)
       .where(and(eq(costEntries.tenantId, ctx.tenantId), eq(costEntries.idempotencyKey, request.idempotencyKey)));
-    if (existing) return { ok: true, reservationId: existing.id, replayed: true };
+    if (existing) {
+      // A replay must be the same request; a reused key for anything else would skip that budget check.
+      const same =
+        existing.entryType === "reservation" &&
+        existing.runId === request.runId &&
+        existing.agent === request.agent &&
+        existing.category === request.category &&
+        toUnits(existing.amountUsd) === amount;
+      if (!same) {
+        throw new VersionConflictError(`Idempotency key ${request.idempotencyKey} was already used for a different cost entry`);
+      }
+      return { ok: true, reservationId: existing.id, replayed: true };
+    }
 
     const refuseAt = async (
       scope: Exclude<ReservationResult, { ok: true }>["scope"],
@@ -215,7 +255,7 @@ export async function reserveCost(
         spentUsd: spent === null ? null : fromUnits(spent),
       };
       await recordEvent(tx, ctx, {
-        type: scope === "run_not_running" ? "cost.refused" : "cost.cap_reached",
+        type: scope === "run_not_running" || scope === "kill_switch" ? "cost.refused" : "cost.cap_reached",
         runId: request.runId,
         subjectType: "run",
         subjectId: request.runId,
@@ -226,6 +266,13 @@ export async function reserveCost(
 
     if (run!.status !== "running") return refuseAt("run_not_running", null, null);
 
+    const [tenant] = await tx
+      .select({ cap: tenants.monthlyCostCapUsd, killSwitch: tenants.killSwitch })
+      .from(tenants)
+      .where(eq(tenants.id, ctx.tenantId));
+    // The kill switch stops every billable call for the tenant, checked under the tenant lock.
+    if (tenant?.killSwitch) return refuseAt("kill_switch", null, null);
+
     const [runSpent] = await tx
       .select({ total: sql<string>`coalesce(sum(${costEntries.amountUsd}), 0)::text` })
       .from(costEntries)
@@ -234,27 +281,15 @@ export async function reserveCost(
     const runCap = toUnits(run!.costCapUsd);
     if (runTotal + amount > runCap) return refuseAt("run", runCap, runTotal);
 
-    const [tenant] = await tx
-      .select({ cap: tenants.monthlyCostCapUsd })
-      .from(tenants)
-      .where(eq(tenants.id, ctx.tenantId));
     if (tenant?.cap !== null && tenant?.cap !== undefined) {
-      const [month] = await tx
-        .select({ total: sql<string>`coalesce(sum(${costEntries.amountUsd}), 0)::text` })
-        .from(costEntries)
-        .where(and(eq(costEntries.tenantId, ctx.tenantId), gte(costEntries.recordedAt, monthStart)));
-      const monthTotal = toUnits(month!.total);
+      const monthTotal = await monthSpendUnits(tx, sql`e.tenant_id = ${ctx.tenantId}`);
       const tenantCap = toUnits(tenant.cap);
       if (monthTotal + amount > tenantCap) return refuseAt("tenant_month", tenantCap, monthTotal);
     }
 
     if (request.category === "data_vendor") {
       // The one aggregate that spans tenants: a platform-wide sum, returning no tenant's records.
-      const [platform] = await tx
-        .select({ total: sql<string>`coalesce(sum(${costEntries.amountUsd}), 0)::text` })
-        .from(costEntries)
-        .where(and(eq(costEntries.category, "data_vendor"), gte(costEntries.recordedAt, monthStart)));
-      const platformTotal = toUnits(platform!.total);
+      const platformTotal = await monthSpendUnits(tx, sql`e.category = 'data_vendor'`);
       if (platformTotal + amount > vendorCap) return refuseAt("platform_data_vendor_month", vendorCap, platformTotal);
     }
 
@@ -282,8 +317,22 @@ export async function reserveCost(
   });
 }
 
-/** Record the actual cost of a reserved call. Settling the same reservation twice is a no-op. */
-export async function settleCost(db: Database, ctx: TenantContext, reservationId: string, actualUsd: number): Promise<void> {
+export interface SettlementResult {
+  /** How far the actual cost went past the reservation, or null when it stayed within it. */
+  overrunUsd: string | null;
+}
+
+/**
+ * Record the actual cost of a reserved call. Settling the same reservation twice is a no-op.
+ * The provider has already charged, so an actual cost above the reservation is recorded in full,
+ * with a `cost.overrun` event; the caller then stops the run (the metered workflow halts it).
+ */
+export async function settleCost(
+  db: Database,
+  ctx: TenantContext,
+  reservationId: string,
+  actualUsd: number,
+): Promise<SettlementResult> {
   requireTenant(ctx, "settleCost");
   if (!usdSchema.safeParse(actualUsd).success) {
     throw new ValidationError([{ path: "actualUsd", message: "An actual cost is a non-negative amount" }]);
@@ -294,8 +343,11 @@ export async function settleCost(db: Database, ctx: TenantContext, reservationId
     .where(and(eq(costEntries.tenantId, ctx.tenantId), eq(costEntries.id, reservationId)));
   if (!reservation) return refuse(db, ctx, "cost_entry", reservationId, "settleCost");
   if (reservation.entryType !== "reservation") throw new VersionConflictError("Only a reservation can be settled");
-  const difference = toUnits(actualUsd) - toUnits(reservation.amountUsd);
+  const actual = chargeUnits(actualUsd);
+  const difference = actual - toUnits(reservation.amountUsd);
+  const overrunUsd = difference > 0n ? fromUnits(difference) : null;
   await db.transaction(async (tx) => {
+    // One adjustment per reservation (unique index), so a repeated settlement changes nothing.
     const inserted = await tx
       .insert(costEntries)
       .values({
@@ -317,13 +369,24 @@ export async function settleCost(db: Database, ctx: TenantContext, reservationId
       runId: reservation.runId ?? undefined,
       subjectType: "cost_entry",
       subjectId: reservationId,
-      payload: { actualUsd: fromUnits(toUnits(actualUsd)), adjustmentUsd: fromUnits(difference) },
+      payload: { actualUsd: fromUnits(actual), adjustmentUsd: fromUnits(difference) },
     });
+    if (overrunUsd) {
+      await recordEvent(tx, ctx, {
+        type: "cost.overrun",
+        runId: reservation.runId ?? undefined,
+        subjectType: "cost_entry",
+        subjectId: reservationId,
+        payload: { reservedUsd: reservation.amountUsd, actualUsd: fromUnits(actual), overrunUsd, agent: reservation.agent },
+      });
+    }
   });
+  return { overrunUsd };
 }
 
 export async function runSpendUsd(db: Queryable, ctx: TenantContext, runId: string): Promise<string> {
   requireTenant(ctx, "runSpendUsd");
+  await getRun(db, ctx, runId);
   const [row] = await db
     .select({ total: sql<string>`coalesce(sum(${costEntries.amountUsd}), 0)::text` })
     .from(costEntries)
@@ -334,14 +397,13 @@ export async function runSpendUsd(db: Queryable, ctx: TenantContext, runId: stri
 /** This month's spend for the caller's tenant, by agent and category, for the console. */
 export async function monthlyCostSummary(db: Queryable, ctx: TenantContext) {
   requireTenant(ctx, "monthlyCostSummary");
-  return db
-    .select({
-      agent: costEntries.agent,
-      category: costEntries.category,
-      totalUsd: sql<string>`sum(${costEntries.amountUsd})::numeric(12,4)::text`,
-    })
-    .from(costEntries)
-    .where(and(eq(costEntries.tenantId, ctx.tenantId), gte(costEntries.recordedAt, monthStart)))
-    .groupBy(costEntries.agent, costEntries.category)
-    .orderBy(costEntries.agent, costEntries.category);
+  // Same budget-month rule as the caps: an adjustment counts in its reservation's month.
+  const result = await db.execute<{ agent: string; category: string; totalUsd: string }>(sql`
+    SELECT e.agent, e.category, sum(e.amount_usd)::numeric(12,4)::text AS "totalUsd"
+    FROM cost_entries e
+    LEFT JOIN cost_entries r ON r.id = e.reservation_id
+    WHERE e.tenant_id = ${ctx.tenantId} AND coalesce(r.recorded_at, e.recorded_at) >= date_trunc('month', now())
+    GROUP BY e.agent, e.category
+    ORDER BY e.agent, e.category`);
+  return result.rows;
 }

@@ -83,6 +83,9 @@ export async function approveContractAction(tenantId: string, contractId: string
 export interface ImportState {
   errors?: FieldError[];
   formError?: string;
+  /** The pasted JSON, returned on failure so the form can show it again. */
+  json?: string;
+  attempt?: number;
 }
 
 export async function importContractAction(tenantId: string, _state: ImportState, formData: FormData): Promise<ImportState> {
@@ -95,8 +98,10 @@ export async function importContractAction(tenantId: string, _state: ImportState
   try {
     imported = await importContract(db(), operatorContext(operator, tenantId), text);
   } catch (error) {
-    if (error instanceof ValidationError) return { errors: error.fieldErrors };
-    if (error instanceof VersionConflictError) return { formError: error.message };
+    // Keep pasted JSON so the operator can correct it in place; the key makes React re-mount the form with it.
+    const kept = file instanceof File && file.size > 0 ? undefined : text;
+    if (error instanceof ValidationError) return { errors: error.fieldErrors, json: kept, attempt: Date.now() };
+    if (error instanceof VersionConflictError) return { formError: error.message, json: kept, attempt: Date.now() };
     handleRefusal(error);
   }
   redirect(`/tenants/${tenantId}/contracts/${imported.contractId}`);

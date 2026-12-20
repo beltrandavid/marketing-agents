@@ -66,7 +66,7 @@ Pages and server actions in [apps/web/app/(console)/](../../../../apps/web/app/(
 
 ## How
 
-Better Auth with its Drizzle adapter keeps operators and sessions in our Postgres (`auth_*` tables); public sign-up is disabled and an admin creates operators from the command line. The sign-in form posts to Better Auth's endpoint, whose rate limit (5 attempts a minute per address) is stored in Postgres so every Vercel instance shares it. The proxy makes a fast cookie check (redirect for pages, 401 for API routes); every page, server action, and route handler then validates the session on the server. Contract editors are generated from the zod schemas, with errors shown under each field. Admins can engage the tenant kill switch, recorded as an event. All data access goes through the tenant-scoped layer.
+Better Auth with its Drizzle adapter keeps operators and sessions in our Postgres (`auth_*` tables); public sign-up is disabled and an admin creates operators from the command line. The sign-in form posts to Better Auth's endpoint, whose rate limit (5 attempts a minute per address) is stored in Postgres so every Vercel instance shares it. The proxy makes a fast cookie check (redirect for pages, 401 for API routes); every page, server action, and route handler then validates the session on the server. Contract editors are generated from the zod schemas, with errors shown under each field. Admins can engage the tenant kill switch, recorded as an event; while it is on, every billable call for the tenant is refused at reservation (sends will also check it once the PG-04 gateway exists). All data access goes through the tenant-scoped layer.
 
 ## Testing
 

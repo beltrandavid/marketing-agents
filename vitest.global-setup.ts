@@ -7,7 +7,8 @@ import { runMigrations } from "./packages/db/src/migrate";
  * or the server named by TEST_DATABASE_URL, migrated from scratch on every run.
  */
 const DEFAULT_ADMIN_URL = "postgres://marketing:marketing@localhost:5432/marketing_agents";
-const TEST_DATABASE = "marketing_agents_test";
+// One database per invocation, so two test runs on the same server cannot reset each other's data.
+const TEST_DATABASE = `marketing_agents_test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -27,7 +28,6 @@ export default async function setup(project: TestProject) {
     );
   }
   try {
-    await admin.query(`DROP DATABASE IF EXISTS ${TEST_DATABASE} WITH (FORCE)`);
     await admin.query(`CREATE DATABASE ${TEST_DATABASE}`);
   } finally {
     await admin.end();
@@ -36,4 +36,15 @@ export default async function setup(project: TestProject) {
   url.pathname = `/${TEST_DATABASE}`;
   await runMigrations(url.toString());
   project.provide("databaseUrl", url.toString());
+
+  // Drop only this run's database when the run ends.
+  return async () => {
+    const cleanup = new pg.Client({ connectionString: adminUrl });
+    await cleanup.connect();
+    try {
+      await cleanup.query(`DROP DATABASE IF EXISTS ${TEST_DATABASE} WITH (FORCE)`);
+    } finally {
+      await cleanup.end();
+    }
+  };
 }
