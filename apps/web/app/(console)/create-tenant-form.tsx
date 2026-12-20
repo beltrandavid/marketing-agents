@@ -16,12 +16,12 @@ export function CreateTenantForm() {
     <form key={state.attempt ?? "new"} action={action} className="stack" style={{ maxWidth: 420 }} noValidate>
       <label>
         Business name
-        <input {...field("name")} required />
+        <input {...field("name")} required aria-required="true" />
         <FieldErrors id="name-error" name="name" errors={state.errors} />
       </label>
       <label>
         Slug
-        <input {...field("slug")} required placeholder="focus-on-you-photography" />
+        <input {...field("slug")} required aria-required="true" placeholder="focus-on-you-photography" />
         <FieldErrors id="slug-error" name="slug" errors={state.errors} />
       </label>
       <label>

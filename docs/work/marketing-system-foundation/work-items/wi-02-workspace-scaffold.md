@@ -138,7 +138,7 @@ Configuration is parsed once at start-up with zod and never echoes values. The w
 ## Delivery
 
 - **Implementation:** Merged. Delivery group: PG-01.
-- **Pull request:** [PR 1](https://github.com/videofactsai/marketing-agents/pull/1), merged 2026-12-20 as `25e8e53`.
+- **Pull request:** https://github.com/videofactsai/marketing-agents/pull/1
 - **Acceptance verification:** CI passed on the merge commit; see `evidence`.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.

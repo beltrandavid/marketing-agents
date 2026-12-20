@@ -11,16 +11,20 @@ export async function createOperatorAccount(
   const context = await auth.$context;
   const email = input.email.trim().toLowerCase();
   if (input.password.length < 12) throw new Error("The password must be at least 12 characters");
+  if (input.password.length > 128) throw new Error("The password must be at most 128 characters");
   if (await context.internalAdapter.findUserByEmail(email)) throw new Error(`An operator with email ${email} already exists`);
+  // Hash before writing anything, so a hashing failure leaves no user behind.
+  const hash = await context.password.hash(input.password);
   const user = await context.internalAdapter.createUser(
     { email, name: input.name.trim(), emailVerified: true, role: input.role },
     { method: "admin" },
   );
-  await context.internalAdapter.linkAccount({
-    userId: user.id,
-    providerId: "credential",
-    accountId: user.id,
-    password: await context.password.hash(input.password),
-  });
+  try {
+    await context.internalAdapter.linkAccount({ userId: user.id, providerId: "credential", accountId: user.id, password: hash });
+  } catch (error) {
+    // Without its credential the user could never sign in but would block the email; remove it.
+    await context.internalAdapter.deleteUser(user.id);
+    throw new Error(`Could not save the password for ${email}; no account was created`, { cause: error });
+  }
   return user;
 }

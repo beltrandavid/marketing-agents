@@ -83,7 +83,7 @@ The deterministic `canContact` in [packages/core/src/consent/can-contact.ts](../
 
 ## How
 
-Ledgers (consent records, suppressions, events, cost entries, field provenance) have no update or delete paths, and database triggers reject UPDATE, DELETE, and TRUNCATE. Event types are checked as `object.past_tense_verb` in code and by a database constraint. Each billable call first reserves its estimated cost under advisory locks taken in a fixed order (platform, tenant, run), checking the run cap, the tenant's monthly cap, and for data vendors the platform-wide $100 monthly cap; after the call an adjustment settles the actual cost. Money is compared in integer ten-thousandths of a dollar. The metered run workflow stops as `capped` with partial results kept, and as `halted` after three consecutive tool failures (circuit breaker).
+Ledgers (consent records, suppressions, events, cost entries, field provenance) have no update or delete paths, and database triggers reject UPDATE, DELETE, and TRUNCATE. Event types are checked as `object.past_tense_verb` in code and by a database constraint. Each billable call first reserves its estimated cost under advisory locks taken in a fixed order (platform, tenant, run), checking the run cap, the tenant's monthly cap, and for data vendors the platform-wide $100 monthly cap, which is fixed in code so no caller can raise it; after the call an adjustment settles the actual cost. Money is compared in integer ten-thousandths of a dollar. The metered run workflow stops as `capped` with partial results kept, and as `halted` after three consecutive tool failures (circuit breaker). The tool call and the recording of its result are separate steps, so a database error is retried instead of counted as a tool failure, and results are keyed by call index so a retry cannot save one twice.
 
 ## Testing
 
@@ -118,7 +118,7 @@ Ledgers (consent records, suppressions, events, cost entries, field provenance) 
 ## Delivery
 
 - **Implementation:** Implemented in the PG-02 pull request. Delivery group: PG-02.
-- **Pull request:** Opened from branch `claude/project-thread-kpus9p`; not merged.
+- **Pull request:** https://github.com/videofactsai/marketing-agents/pull/2
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.

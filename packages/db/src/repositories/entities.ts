@@ -12,7 +12,7 @@ import { and, asc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Queryable, Transaction } from "../client";
 import { ValidationError, VersionConflictError } from "../errors";
-import { contactPoints, entityReviewItems, fieldProvenance, leads, organizations, people } from "../schema";
+import { contactPoints, contracts, entityReviewItems, fieldProvenance, leads, organizations, people } from "../schema";
 import { createdBy, refuse, requireTenant, type TenantContext } from "../tenant-context";
 import { recordEvent } from "./events";
 
@@ -29,9 +29,11 @@ const fieldsSchema = z.array(sourcedFieldSchema).min(1, "Every write carries at 
 function parseFields(fields: unknown, required: string[]): SourcedField[] {
   const parsed = fieldsSchema.safeParse(fields);
   if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error, "fields"));
-  const missing = required.filter((name) => !parsed.data.some((field) => field.field === name));
+  const missing = required.filter((name) => fieldValue(parsed.data, name) === undefined);
   if (missing.length > 0) {
-    throw new ValidationError(missing.map((name) => ({ path: `fields.${name}`, message: "This field needs a sourced value" })));
+    throw new ValidationError(
+      missing.map((name) => ({ path: `fields.${name}`, message: "This field needs a sourced, non-blank text value" })),
+    );
   }
   return parsed.data;
 }
@@ -287,21 +289,24 @@ export async function resolveOrganizationReview(
     .from(entityReviewItems)
     .where(and(eq(entityReviewItems.tenantId, ctx.tenantId), eq(entityReviewItems.id, itemId)));
   if (!item) return refuse(db, ctx, "entity_review_item", itemId, "resolveOrganizationReview");
-  if (item.status !== "open") throw new VersionConflictError(`Review item ${itemId} is already ${item.status}`);
   if (decision.action === "merge" && !item.matchedIds.includes(decision.organizationId)) {
     throw new ValidationError([{ path: "organizationId", message: "Merge only into one of the matched organizations" }]);
   }
   const fields = parseFields(reviveDates((item.candidate as { fields: unknown }).fields), ["name"]);
   return db.transaction(async (tx) => {
     await lockOrganizations(tx, ctx.tenantId);
+    // Re-read under the lock, so two operators cannot both resolve the same item.
+    const [current] = await tx
+      .select({ status: entityReviewItems.status })
+      .from(entityReviewItems)
+      .where(and(eq(entityReviewItems.tenantId, ctx.tenantId), eq(entityReviewItems.id, itemId)))
+      .for("update");
+    if (current!.status !== "open") throw new VersionConflictError(`Review item ${itemId} is already ${current!.status}`);
     let organizationId: string | undefined;
     if (decision.action === "merge") {
       organizationId = decision.organizationId;
+      await promoteIdentityKeys(tx, ctx, organizationId, organizationIdentity(fields));
       await insertProvenance(tx, ctx, "organization", organizationId, fields);
-      await tx
-        .update(organizations)
-        .set({ updatedAt: sql`now()`, version: sql`${organizations.version} + 1` })
-        .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, organizationId)));
     } else if (decision.action === "create") {
       const identity = organizationIdentity(fields);
       const [created] = await tx
@@ -325,6 +330,41 @@ export async function resolveOrganizationReview(
     });
     return updated!;
   });
+}
+
+/**
+ * Fill an organization's missing identity keys from a merged candidate, as the automatic merge does.
+ * Existing keys are kept. A key that another organization in the tenant already holds is a conflict.
+ */
+async function promoteIdentityKeys(tx: Transaction, ctx: TenantContext, organizationId: string, identity: OrganizationIdentity) {
+  const [target] = await tx
+    .select()
+    .from(organizations)
+    .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, organizationId)));
+  if (!target) throw new ValidationError([{ path: "organizationId", message: "That organization is not in this tenant" }]);
+  const keys = [
+    ["normalizedDomain", organizations.normalizedDomain, identity.normalizedDomain, target.normalizedDomain],
+    ["registryId", organizations.registryId, identity.registryId, target.registryId],
+    ["placeId", organizations.placeId, identity.placeId, target.placeId],
+  ] as const;
+  const updates: Partial<Record<"normalizedDomain" | "registryId" | "placeId", string>> = {};
+  for (const [name, column, candidate, existing] of keys) {
+    if (!candidate || existing) continue;
+    const [holder] = await tx
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(and(eq(organizations.tenantId, ctx.tenantId), eq(column, candidate)));
+    if (holder && holder.id !== organizationId) {
+      throw new ValidationError([
+        { path: `fields.${name}`, message: `Organization ${holder.id} already has this ${name}; resolve that conflict first` },
+      ]);
+    }
+    updates[name] = candidate;
+  }
+  await tx
+    .update(organizations)
+    .set({ ...updates, updatedAt: sql`now()`, version: sql`${organizations.version} + 1` })
+    .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, organizationId)));
 }
 
 /** JSON columns hold dates as ISO strings; turn provenance timestamps back into dates before validation. */
@@ -476,6 +516,14 @@ export async function createLead(
   requireTenant(ctx, "createLead");
   if (!input.organizationId && !input.personId) {
     throw new ValidationError([{ path: "organizationId", message: "A lead is for an organization or a person" }]);
+  }
+  const [audience] = await db
+    .select({ kind: contracts.kind })
+    .from(contracts)
+    .where(and(eq(contracts.tenantId, ctx.tenantId), eq(contracts.contractId, input.audienceSpecId)));
+  if (!audience) return refuse(db, ctx, "contract", input.audienceSpecId, "createLead");
+  if (audience.kind !== "audience_spec") {
+    throw new ValidationError([{ path: "audienceSpecId", message: "A lead's audience must be an audience spec" }]);
   }
   if (input.organizationId) await getOrganization(db, ctx, input.organizationId);
   if (input.personId) await getPerson(db, ctx, input.personId);

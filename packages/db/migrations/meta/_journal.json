@@ -15,6 +15,13 @@
       "when": 1797798045404,
       "tag": "0001_append_only_ledgers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797799826637,
+      "tag": "0002_contract_identity_and_ordering",
+      "breakpoints": true
     }
   ]
 }

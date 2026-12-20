@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DatabaseHandle } from "./client";
-import { ValidationError } from "./errors";
+import { ValidationError, VersionConflictError } from "./errors";
+import { saveContract } from "./repositories/contracts";
 import {
+  createLead,
   getOrganization,
   listOpenReviewItems,
   listOrganizations,
@@ -70,6 +72,21 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
     const provenance = await listProvenance(handle.db, ctx, "organization", target.id);
     expect(provenance.map((row) => row.sourceUrl)).toContain("https://reviews.example/harbor-venue");
     expect(await listOpenReviewItems(handle.db, ctx)).toHaveLength(0);
+    // A second operator acting on the same item afterwards is refused rather than merging twice.
+    await expect(
+      resolveOrganizationReview(handle.db, ctx, item!.id, { action: "merge", organizationId: target.id }),
+    ).rejects.toBeInstanceOf(VersionConflictError);
+  });
+
+  it("only links a lead to an audience spec of the same tenant", async () => {
+    const target = (await listOrganizations(handle.db, ctx))[0]!;
+    const profile = await saveContract(handle.db, ctx, {
+      kind: "business_profile",
+      data: { name: "Lead Test Co", businessModel: "b2b", jurisdictions: ["US-CA"] },
+    });
+    await expect(createLead(handle.db, ctx, { audienceSpecId: profile.contractId, organizationId: target.id })).rejects.toBeInstanceOf(
+      ValidationError,
+    );
   });
 
   it("sends conflicting identity keys to review", async () => {

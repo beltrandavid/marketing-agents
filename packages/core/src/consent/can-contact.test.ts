@@ -12,6 +12,7 @@ const grant = (overrides: Partial<ConsentRecordView>): ConsentRecordView => ({
   effectiveAt: days(-30),
   expiresAt: null,
   recordedAt: days(-30),
+  sequence: 1,
   ...overrides,
 });
 
@@ -32,15 +33,22 @@ describe("msf WI-04-T01: canContact honors basis, expiry, revocation, and suppre
     }
   });
 
+  it("orders records with identical times by ledger sequence, so a later revocation wins", () => {
+    const tiedGrant = grant({ effectiveAt: days(-1), recordedAt: days(-1), sequence: 7 });
+    const tiedRevoke = { ...tiedGrant, action: "revoke" as const, basis: null, sequence: 8 };
+    expect(canContact(state([tiedRevoke, tiedGrant]), "email", "marketing", at)).toEqual({ allowed: false, reason: "revoked" });
+    expect(canContact(state([{ ...tiedRevoke, sequence: 6 }, tiedGrant]), "email", "marketing", at).allowed).toBe(true);
+  });
+
   it("refuses an expired implied consent", () => {
     const expired = grant({ basis: "implied_existing_relationship", expiresAt: days(-1) });
     expect(canContact(state([expired]), "email", "marketing", at)).toEqual({ allowed: false, reason: "expired" });
   });
 
   it("refuses after a revocation, and allows again only after a later grant", () => {
-    const revoked = { ...grant({}), action: "revoke" as const, basis: null, effectiveAt: days(-10), recordedAt: days(-10) };
+    const revoked = { ...grant({}), action: "revoke" as const, basis: null, effectiveAt: days(-10), recordedAt: days(-10), sequence: 2 };
     expect(canContact(state([grant({}), revoked]), "email", "marketing", at)).toEqual({ allowed: false, reason: "revoked" });
-    const regranted = grant({ effectiveAt: days(-2), recordedAt: days(-2) });
+    const regranted = grant({ effectiveAt: days(-2), recordedAt: days(-2), sequence: 3 });
     expect(canContact(state([grant({}), revoked, regranted]), "email", "marketing", at).allowed).toBe(true);
   });
 

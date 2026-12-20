@@ -1,5 +1,5 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
-import { getRun, listEvents, runSpendUsd, startRun, type DatabaseHandle, type TenantContext } from "@marketing-agents/db";
+import { appendRunResult, getRun, listEvents, reserveCost, runSpendUsd, startRun, type DatabaseHandle, type TenantContext } from "@marketing-agents/db";
 import { makeTenant, openTestDatabase, testAgent } from "@marketing-agents/db/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inject } from "vitest";
@@ -53,8 +53,6 @@ const base = (ctx: TenantContext, runId: string) => ({
   actor: testAgent,
   runId,
   agent: "test-agent",
-  // A high platform cap, so other test files' vendor spend this month cannot interfere.
-  limits: { dataVendorMonthlyCapUsd: 1_000_000 },
 });
 
 describe("msf WI-04-T03: a run stops cleanly at its cost cap", () => {
@@ -98,6 +96,9 @@ describe("msf WI-04-T03: a run stops cleanly at its cost cap", () => {
     await (await DBOS.startWorkflow(meteredRun, { workflowID })(input)).getResult();
     expect(executed).toBe(1);
     expect(await runSpendUsd(handle.db, ctx, run.id)).toBe("0.3000");
+    // A retried record step saves the same result index again; the run keeps one copy.
+    await appendRunResult(handle.db, ctx, run.id, { index: 0, output: "again" });
+    expect((await getRun(handle.db, ctx, run.id)).partialResults).toEqual([{ index: 0, output: { looked_up: "a" } }]);
   });
 });
 
@@ -118,20 +119,36 @@ describe("msf WI-04-T04: concurrent calls cannot overspend the cost cap", () => 
     expect(await listEvents(handle.db, ctx, { type: "cost.cap_reached", runId: run.id })).toHaveLength(1);
   });
 
-  it("enforces the platform-wide data-vendor cap across tenants", async () => {
+  // Keep this test last in the file: it fills the platform's monthly data-vendor budget. It is the
+  // only test file that books data-vendor spend, and files share nothing else of the cap.
+  it("enforces the platform-wide $100 data-vendor cap across tenants", async () => {
+    const filler = await makeTenant(handle);
     const first = await makeTenant(handle);
     const second = await makeTenant(handle);
+    const fillerRun = await startRun(handle.db, filler, { kind: "test", agent: "test-agent", costCapUsd: 100 });
     const runA = await newRun(first);
     const runB = await newRun(second);
-    // Whatever other tests spent this month, allow exactly one more 0.30 call platform-wide.
+    // Whatever earlier tests spent this month, book spend until 0.45 is left platform-wide.
     const { sql } = await import("drizzle-orm");
     const [row] = await handle.db.execute<{ total: string }>(
       sql`SELECT coalesce(sum(amount_usd), 0)::text AS total FROM cost_entries WHERE category = 'data_vendor' AND recorded_at >= date_trunc('month', now())`,
     ).then((result) => result.rows);
-    const limits = { dataVendorMonthlyCapUsd: Number(row!.total) + 0.45 };
-    const a = await meteredRun({ ...base(first, runA.id), limits, tool: "fake.lookup", inputs: ["only"] });
-    const b = await meteredRun({ ...base(second, runB.id), limits, tool: "fake.lookup", inputs: ["refused"] });
+    const fill = Math.round((100 - Number(row!.total) - 0.45) * 10_000) / 10_000;
+    const booked = await reserveCost(handle.db, filler, {
+      runId: fillerRun.id,
+      agent: "test-agent",
+      category: "data_vendor",
+      amountUsd: fill,
+      idempotencyKey: `filler-${fillerRun.id}`,
+      description: "Fill the platform budget",
+    });
+    expect(booked.ok).toBe(true);
+
+    const a = await meteredRun({ ...base(first, runA.id), tool: "fake.lookup", inputs: ["only"] });
+    const b = await meteredRun({ ...base(second, runB.id), tool: "fake.lookup", inputs: ["refused"] });
     expect(a.status).toBe("completed");
     expect(b).toMatchObject({ status: "capped", scope: "platform_data_vendor_month" });
+    const capEvents = await listEvents(handle.db, second, { type: "cost.cap_reached", runId: runB.id });
+    expect(capEvents[0]!.payload).toMatchObject({ scope: "platform_data_vendor_month", capUsd: "100.0000" });
   });
 });

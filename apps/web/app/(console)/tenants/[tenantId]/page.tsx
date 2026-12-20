@@ -3,7 +3,6 @@ import {
   countByTenant,
   listContracts,
   listEvents,
-  listOpenReviewItems,
   listRuns,
   monthlyCostSummary,
 } from "@marketing-agents/db";
@@ -19,12 +18,11 @@ export default async function TenantPage({ params }: { params: Promise<{ tenantI
   const { tenantId } = await params;
   const ctx = operatorContext(operator, tenantId);
   const tenant = await tenantOr404(ctx);
-  const [contracts, counts, runs, costs, reviews, events] = await Promise.all([
+  const [contracts, counts, runs, costs, events] = await Promise.all([
     listContracts(db(), ctx),
     countByTenant(db(), ctx),
     listRuns(db(), ctx, 20),
     monthlyCostSummary(db(), ctx),
-    listOpenReviewItems(db(), ctx),
     listEvents(db(), ctx, { limit: 25 }),
   ]);
   const monthTotal = costs.reduce((sum, row) => sum + Number(row.totalUsd), 0);
@@ -86,7 +84,7 @@ export default async function TenantPage({ params }: { params: Promise<{ tenantI
         <h2 id="entities">Entity store</h2>
         <p>
           {counts.organizations} organizations · {counts.people} people · {counts.contactPoints} contact points · {counts.leads}{" "}
-          leads · {reviews.length} awaiting identity review
+          leads · {counts.openReviews} awaiting identity review
         </p>
       </section>
 

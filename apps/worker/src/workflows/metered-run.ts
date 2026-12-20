@@ -7,7 +7,6 @@ import {
   reserveCost,
   settleCost,
   tenantContext,
-  type CostLimits,
 } from "@marketing-agents/db";
 import { billableTool } from "../costs/billable-tools";
 import { workerDatabase } from "../runtime";
@@ -27,7 +26,6 @@ export interface MeteredRunInput {
   agent: string;
   tool: string;
   inputs: unknown[];
-  limits?: CostLimits;
   breakerThreshold?: number;
 }
 
@@ -36,7 +34,7 @@ export type MeteredRunResult =
   | { status: "capped"; calls: number; scope: string }
   | { status: "halted"; calls: number; reason: "circuit_open" };
 
-type CallOutcome = { ok: true } | { ok: false; error: string };
+type CallOutcome = { ok: true; output: unknown; costUsd: number } | { ok: false; error: string };
 
 async function meteredRunWorkflow(input: MeteredRunInput): Promise<MeteredRunResult> {
   const ctx = tenantContext(input.tenantId, input.actor);
@@ -50,19 +48,14 @@ async function meteredRunWorkflow(input: MeteredRunInput): Promise<MeteredRunRes
     const idempotencyKey = `${workflowId}:${index}`;
     const reservation = await DBOS.runStep(
       () =>
-        reserveCost(
-          workerDatabase().db,
-          ctx,
-          {
-            runId: input.runId,
-            agent: input.agent,
-            category: tool.category,
-            amountUsd: tool.estimateUsd,
-            idempotencyKey,
-            description: `${tool.name} call ${index}`,
-          },
-          input.limits,
-        ),
+        reserveCost(workerDatabase().db, ctx, {
+          runId: input.runId,
+          agent: input.agent,
+          category: tool.category,
+          amountUsd: tool.estimateUsd,
+          idempotencyKey,
+          description: `${tool.name} call ${index}`,
+        }),
       { name: `reserve-${index}` },
     );
     if (!reservation.ok) {
@@ -72,24 +65,36 @@ async function meteredRunWorkflow(input: MeteredRunInput): Promise<MeteredRunRes
       return { status: "capped", calls, scope: reservation.scope };
     }
 
+    // The call step only wraps the tool, so a failure here is the tool's own failure.
     const outcome: CallOutcome = await DBOS.runStep(
       async () => {
         try {
           const { output, costUsd } = await tool.call(toolInput, { idempotencyKey });
-          await settleCost(workerDatabase().db, ctx, reservation.reservationId, costUsd);
-          await appendRunResult(workerDatabase().db, ctx, input.runId, { index, output });
-          return { ok: true } as const;
+          return { ok: true, output, costUsd } as const;
         } catch (error) {
+          return { ok: false, error: (error as Error).message.slice(0, 500) } as const;
+        }
+      },
+      { name: `call-${index}` },
+    );
+
+    // Recording is a separate, retried step: a database error is never counted as a tool failure,
+    // and a retry cannot add the same result twice.
+    await DBOS.runStep(
+      async () => {
+        if (outcome.ok) {
+          await settleCost(workerDatabase().db, ctx, reservation.reservationId, outcome.costUsd);
+          await appendRunResult(workerDatabase().db, ctx, input.runId, { index, output: outcome.output });
+        } else {
           // A failed call may still have been billed, so its reservation stays as spent.
           await recordEvent(workerDatabase().db, ctx, {
             type: "tool.failed",
             runId: input.runId,
-            payload: { tool: tool.name, index, error: (error as Error).message.slice(0, 500) },
+            payload: { tool: tool.name, index, error: outcome.error },
           });
-          return { ok: false, error: (error as Error).message } as const;
         }
       },
-      { name: `call-${index}` },
+      { name: `record-${index}`, retriesAllowed: true, maxAttempts: 5, intervalSeconds: 1, backoffRate: 2 },
     );
 
     if (outcome.ok) {

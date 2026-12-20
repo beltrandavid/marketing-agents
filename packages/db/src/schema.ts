@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -108,6 +109,29 @@ export const authVerifications = pgTable("auth_verifications", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Better Auth's sign-in attempt counters, in the database so every console instance shares them. */
+export const authRateLimits = pgTable("auth_rate_limits", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+});
+
+/** One row per contract identity, so other tables can reference a contract by tenant, id, and kind. */
+export const contracts = pgTable(
+  "contracts",
+  {
+    tenantId: tenantId().references(() => tenants.id),
+    contractId: uuid("contract_id").notNull(),
+    kind: text("kind", { enum: ["business_profile", "brand_voice", "audience_spec", "offer", "campaign"] }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.contractId] }),
+    unique("contracts_tenant_id_kind_key").on(t.tenantId, t.contractId, t.kind),
+  ],
+);
+
 export const contractVersions = pgTable(
   "contract_versions",
   {
@@ -124,6 +148,11 @@ export const contractVersions = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.tenantId, t.contractId, t.version] }),
+    foreignKey({
+      name: "contract_versions_contract_fk",
+      columns: [t.tenantId, t.contractId, t.kind],
+      foreignColumns: [contracts.tenantId, contracts.contractId, contracts.kind],
+    }),
     index("contract_versions_kind_idx").on(t.tenantId, t.kind),
     check("contract_versions_version_positive", sql`${t.version} > 0`),
     check("contract_versions_approval_pair", sql`(${t.approvedBy} IS NULL) = (${t.approvedAt} IS NULL)`),
@@ -208,6 +237,10 @@ export const leads = pgTable(
     organizationId: uuid("organization_id"),
     personId: uuid("person_id"),
     audienceSpecId: uuid("audience_spec_id").notNull(),
+    /** Always `audience_spec`; lets the foreign key below require that the lead's audience is an audience spec. */
+    audienceSpecKind: text("audience_spec_kind")
+      .notNull()
+      .generatedAlwaysAs(sql`'audience_spec'`),
     stage: text("stage").notNull().default("new"),
     score: numeric("score", { precision: 6, scale: 3 }),
     scorerVersion: text("scorer_version"),
@@ -222,6 +255,11 @@ export const leads = pgTable(
     unique("leads_tenant_id_key").on(t.tenantId, t.id),
     foreignKey({ name: "leads_organization_id_fk", columns: [t.tenantId, t.organizationId], foreignColumns: [organizations.tenantId, organizations.id] }),
     foreignKey({ name: "leads_person_id_fk", columns: [t.tenantId, t.personId], foreignColumns: [people.tenantId, people.id] }),
+    foreignKey({
+      name: "leads_audience_spec_fk",
+      columns: [t.tenantId, t.audienceSpecId, t.audienceSpecKind],
+      foreignColumns: [contracts.tenantId, contracts.contractId, contracts.kind],
+    }),
     check("leads_subject", sql`${t.organizationId} IS NOT NULL OR ${t.personId} IS NOT NULL`),
     check("leads_score_has_version", sql`${t.score} IS NULL OR ${t.scorerVersion} IS NOT NULL`),
   ],
@@ -283,6 +321,8 @@ export const consentRecords = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     tenantId: tenantId().references(() => tenants.id),
     contactPointId: uuid("contact_point_id").notNull(),
+    /** Insertion order, the final tie-break when two records share effective and recorded times. */
+    sequence: bigint("sequence", { mode: "number" }).notNull().generatedAlwaysAsIdentity(),
     action: text("action", { enum: ["grant", "revoke"] }).notNull(),
     basis: text("basis"),
     purpose: text("purpose", { enum: ["marketing", "service"] }).notNull(),

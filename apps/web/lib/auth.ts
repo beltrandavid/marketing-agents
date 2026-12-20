@@ -21,6 +21,7 @@ function createAuth() {
         session: schema.authSessions,
         account: schema.authAccounts,
         verification: schema.authVerifications,
+        rateLimit: schema.authRateLimits,
       },
     }),
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
@@ -30,7 +31,14 @@ function createAuth() {
       },
     },
     session: { expiresIn: 12 * 60 * 60, updateAge: 60 * 60 },
-    rateLimit: { enabled: true, window: 60, max: 20 },
+    // In the database, so every console instance (Vercel runs many) shares one count per address.
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      window: 60,
+      max: 20,
+      customRules: { "/sign-in/email": { window: 60, max: 5 } },
+    },
     telemetry: { enabled: false },
     plugins: [nextCookies()],
   });

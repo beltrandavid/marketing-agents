@@ -92,13 +92,30 @@ export async function listRuns(db: Queryable, ctx: TenantContext, limit = 50): P
     .limit(Math.min(limit, 200));
 }
 
-/** Save one partial result on a running run, so a stop at a cap keeps what was found. */
-export async function appendRunResult(db: Queryable, ctx: TenantContext, runId: string, result: unknown): Promise<void> {
+/**
+ * Save one partial result on a run, so a stop at a cap keeps what was found. Results are keyed by
+ * `index`: saving the same index again (a retried step) leaves the first copy in place.
+ */
+export async function appendRunResult(
+  db: Queryable,
+  ctx: TenantContext,
+  runId: string,
+  result: { index: number; output: unknown },
+): Promise<void> {
   requireTenant(ctx, "appendRunResult");
+  if (!Number.isInteger(result.index) || result.index < 0) {
+    throw new ValidationError([{ path: "index", message: "A result index is a non-negative whole number" }]);
+  }
   await db
     .update(runs)
     .set({ partialResults: sql`${runs.partialResults} || ${JSON.stringify([result])}::jsonb` })
-    .where(and(eq(runs.tenantId, ctx.tenantId), eq(runs.id, runId)));
+    .where(
+      and(
+        eq(runs.tenantId, ctx.tenantId),
+        eq(runs.id, runId),
+        sql`NOT (${runs.partialResults} @> ${JSON.stringify([{ index: result.index }])}::jsonb)`,
+      ),
+    );
 }
 
 export async function finishRun(
@@ -151,10 +168,6 @@ export type ReservationResult =
       spentUsd: string | null;
     };
 
-export interface CostLimits {
-  dataVendorMonthlyCapUsd?: number;
-}
-
 const monthStart = sql`date_trunc('month', now())`;
 
 /** Reserve the estimated cost of one billable call, or refuse with the cap that stops it. */
@@ -162,7 +175,6 @@ export async function reserveCost(
   db: Database,
   ctx: TenantContext,
   input: ReservationInput,
-  limits: CostLimits = {},
 ): Promise<ReservationResult> {
   requireTenant(ctx, "reserveCost");
   const parsed = reservationInputSchema.safeParse(input);
@@ -170,7 +182,8 @@ export async function reserveCost(
   const request = parsed.data;
   await getRun(db, ctx, request.runId);
   const amount = toUnits(request.amountUsd);
-  const vendorCap = toUnits(limits.dataVendorMonthlyCapUsd ?? DEFAULT_DATA_VENDOR_MONTHLY_CAP_USD);
+  // Fixed in code on purpose: no caller can raise the platform-wide data-vendor cap.
+  const vendorCap = toUnits(DEFAULT_DATA_VENDOR_MONTHLY_CAP_USD);
 
   return db.transaction(async (tx) => {
     // Fixed lock order (platform, tenant, run) so concurrent reservations queue instead of deadlocking.

@@ -66,7 +66,7 @@ Pages and server actions in [apps/web/app/(console)/](../../../../apps/web/app/(
 
 ## How
 
-Better Auth with its Drizzle adapter keeps operators and sessions in our Postgres (`auth_*` tables); public sign-up is disabled and an admin creates operators from the command line. The proxy makes a fast cookie check (redirect for pages, 401 for API routes); every page, server action, and route handler then validates the session on the server. Contract editors are generated from the zod schemas, with errors shown under each field. Admins can engage the tenant kill switch, recorded as an event. All data access goes through the tenant-scoped layer.
+Better Auth with its Drizzle adapter keeps operators and sessions in our Postgres (`auth_*` tables); public sign-up is disabled and an admin creates operators from the command line. The sign-in form posts to Better Auth's endpoint, whose rate limit (5 attempts a minute per address) is stored in Postgres so every Vercel instance shares it. The proxy makes a fast cookie check (redirect for pages, 401 for API routes); every page, server action, and route handler then validates the session on the server. Contract editors are generated from the zod schemas, with errors shown under each field. Admins can engage the tenant kill switch, recorded as an event. All data access goes through the tenant-scoped layer.
 
 ## Testing
 
@@ -87,8 +87,8 @@ Better Auth with its Drizzle adapter keeps operators and sessions in our Postgre
 ## Delivery
 
 - **Implementation:** Implemented in the PG-02 pull request. Delivery group: PG-02.
-- **Pull request:** Opened from branch `claude/project-thread-kpus9p`; not merged.
+- **Pull request:** https://github.com/videofactsai/marketing-agents/pull/2
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
-- **Remaining limitations:** The sign-in library awaits the owner's confirmation. No MFA yet (Better Auth's two-factor plugin is the planned path). Better Auth's rate limit uses process memory, which does not share across Vercel instances. Runs and costs are views only; starting runs arrives with PG-03 and PG-04. Not deployed to Vercel yet.
+- **Remaining limitations:** The sign-in library awaits the owner's confirmation. No MFA yet (Better Auth's two-factor plugin is the planned path). Runs and costs are views only; starting runs arrives with PG-03 and PG-04. Not deployed to Vercel yet.

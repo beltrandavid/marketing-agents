@@ -51,6 +51,19 @@ beforeAll(async () => {
   if (org.outcome !== "created") throw new Error("setup");
   b.organization = org.organizationId;
   b.contract = (await saveContract(db, tenantB, { kind: "business_profile", data: businessProfile })).contractId;
+  b.audience = (
+    await saveContract(db, tenantB, {
+      kind: "audience_spec",
+      data: {
+        name: "B venues",
+        kind: "organization",
+        businessProfileId: b.contract,
+        geography: { regions: ["US-CA"] },
+        allowedChannels: ["email"],
+        volume: { targetCount: 10 },
+      },
+    })
+  ).contractId;
   b.person = (
     await createPerson(db, tenantB, {
       organizationId: b.organization,
@@ -67,7 +80,7 @@ beforeAll(async () => {
       provenance: externalSource("https://b-venue.example/contact"),
     })
   ).contactPoint.id;
-  b.lead = (await createLead(db, tenantB, { audienceSpecId: b.contract, organizationId: b.organization })).id;
+  b.lead = (await createLead(db, tenantB, { audienceSpecId: b.audience, organizationId: b.organization })).id;
   b.run = (await startRun(db, tenantB, { kind: "test", agent: "test-agent", costCapUsd: 1 })).id;
   const reservation = await reserveCost(db, tenantB, {
     runId: b.run,
@@ -146,7 +159,7 @@ describe("msf WI-03-T01: cross-tenant access is refused", () => {
     ["checkContact", () => checkContact(handle.db, tenantA, b.contactPoint!, "email", "marketing")],
     ["getLead", () => getLead(handle.db, tenantA, b.lead!)],
     ["setLeadStage", () => setLeadStage(handle.db, tenantA, b.lead!, { stage: "contacted", expectedVersion: 1 })],
-    ["createLead", () => createLead(handle.db, tenantA, { audienceSpecId: b.contract!, organizationId: b.organization! })],
+    ["createLead", () => createLead(handle.db, tenantA, { audienceSpecId: b.audience!, organizationId: b.organization! })],
     ["getRun", () => getRun(handle.db, tenantA, b.run!)],
     ["finishRun", () => finishRun(handle.db, tenantA, b.run!, "halted")],
     [

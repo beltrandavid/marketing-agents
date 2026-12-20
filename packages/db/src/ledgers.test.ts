@@ -93,6 +93,7 @@ describe("msf WI-04-T02: ledgers are append-only", () => {
   });
 
   it("corrections are new rows: an opt-out after a grant stops contact without changing the grant", async () => {
+    await recordSuppression(handle.db, ctx, contactPointId, { reason: "opt_out", evidence: { replyId: "r2" }, effectiveAt: new Date() });
     expect(await checkContact(handle.db, ctx, contactPointId, "email", "marketing")).toMatchObject({ allowed: false, reason: "suppressed" });
     const [grant] = await handle.db.select().from(schema.consentRecords).where(eq(schema.consentRecords.tenantId, ctx.tenantId));
     expect(grant).toMatchObject({ action: "grant", basis: "implied_conspicuous_publication" });

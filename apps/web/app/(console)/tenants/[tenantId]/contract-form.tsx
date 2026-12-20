@@ -48,6 +48,7 @@ export function ContractForm({ tenantId, kind, contractId, version, fields, init
           name: field.name,
           "aria-invalid": invalid || undefined,
           "aria-describedby": invalid ? errorId : undefined,
+          "aria-required": field.required || undefined,
         };
         const label = `${field.label}${field.required ? "" : " (optional)"}`;
         const control = field.control;

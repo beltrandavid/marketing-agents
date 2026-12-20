@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type {} from "@marketing-agents/db/testing";
+import { signInError } from "../app/sign-in/sign-in-form";
 import { guardRequest } from "./guard";
+import { safeNext } from "./safe-next";
 
 const origin = "http://localhost:3000";
 let tenantsRoute: typeof import("../app/api/tenants/route");
@@ -30,11 +32,11 @@ afterAll(async () => {
   await closeDatabase?.();
 });
 
-async function signIn(withPassword: string): Promise<Response> {
+async function signIn(withPassword: string, address = "198.51.100.1"): Promise<Response> {
   return authRoute.POST(
     new Request(`${origin}/api/auth/sign-in/email`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin },
+      headers: { "content-type": "application/json", origin, "x-forwarded-for": address },
       body: JSON.stringify({ email, password: withPassword }),
     }),
   );
@@ -52,6 +54,18 @@ describe("msf WI-05-T01: unauthenticated requests are refused", () => {
     const response = guardRequest(new NextRequest(`${origin}/tenants/${randomUUID()}`));
     expect(response.status).toBe(307);
     expect(new URL(response.headers.get("location")!).pathname).toBe("/sign-in");
+  });
+
+  it("keeps the query string in the path to return to after sign-in", () => {
+    const response = guardRequest(new NextRequest(`${origin}/tenants/abc?tab=contracts&page=2`));
+    expect(new URL(response.headers.get("location")!).searchParams.get("next")).toBe("/tenants/abc?tab=contracts&page=2");
+  });
+
+  it("only returns to same-site paths after sign-in", () => {
+    expect(safeNext("/tenants/abc?x=1")).toBe("/tenants/abc?x=1");
+    for (const unsafe of ["https://evil.example", "//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/x", "", undefined]) {
+      expect(safeNext(unsafe)).toBe("/");
+    }
   });
 
   it("answers 401 with no data on an API route when there is no session", async () => {
@@ -86,6 +100,22 @@ describe("msf WI-05-T01: unauthenticated requests are refused", () => {
       }),
     );
     expect(signUp.ok).toBe(false);
+  });
+
+  it("rate-limits repeated sign-in attempts from one address and says so", async () => {
+    const address = "203.0.113.77";
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 6; attempt += 1) statuses.push((await signIn("wrong password entirely", address)).status);
+    expect(statuses.slice(0, 5).every((status) => status !== 429)).toBe(true);
+    expect(statuses[5]).toBe(429);
+    // The count lives in the database, so every console instance sees it.
+    const { consoleDatabase } = await import("./db");
+    const { sql } = await import("drizzle-orm");
+    const rows = await consoleDatabase().db.execute(sql`SELECT count FROM auth_rate_limits WHERE key LIKE ${`%${address}%`}`);
+    expect(rows.rows.length).toBeGreaterThan(0);
+    expect(signInError(429)).toMatch(/Too many/);
+    expect(signInError(401)).toMatch(/do not match/);
+    expect(signInError(500)).toMatch(/unavailable/);
   });
 
   it("lets a signed-in operator through, and leaves sign-in and health public", async () => {

@@ -104,9 +104,9 @@ Drizzle schema with reviewed SQL migrations. Every repository function takes a t
 ## Delivery
 
 - **Implementation:** Implemented in the PG-02 pull request. Delivery group: PG-02.
-- **Pull request:** Opened from branch `claude/project-thread-kpus9p`; not merged.
+- **Pull request:** https://github.com/videofactsai/marketing-agents/pull/2
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
-- **Migrations:** `0000_initial_schema.sql` creates every table, index, and constraint on an empty database, plus the PostGIS extension; `0001_append_only_ledgers.sql` adds the insert-only triggers. Both create new objects only, so they take brief locks and rewrite nothing; both set a 2s lock timeout and 30s statement timeout. Fix forward with a new migration. Run so far: local Docker Postgres and the test database, not Neon.
+- **Migrations:** `0000_initial_schema.sql` creates every table, index, and constraint on an empty database, plus the PostGIS extension; `0001_append_only_ledgers.sql` adds the insert-only triggers; `0002_contract_identity_and_ordering.sql` adds a `contracts` identity table (backfilled from existing versions), a foreign key from each lead to an audience-spec contract, a consent `sequence` column for stable ordering, and Better Auth's `auth_rate_limits` table. All create new objects or add columns to small tables, so they take brief locks; each sets a 2s lock timeout and 30s statement timeout. The 0002 backfill was checked on a local database that already held contract versions. Fix forward with a new migration. Run so far: local Docker Postgres and the test database, not Neon.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
 - **Remaining limitations:** Isolation is enforced in the data-access layer and by composite foreign keys; Postgres row-level security is not enabled. Nothing has run against Neon yet.

@@ -112,7 +112,7 @@ export async function loadConsentState(db: Queryable, ctx: TenantContext, contac
   const scope = (table: typeof consentRecords | typeof suppressions) =>
     and(eq(table.tenantId, ctx.tenantId), eq(table.contactPointId, contactPointId));
   const [consents, suppressed] = await Promise.all([
-    db.select().from(consentRecords).where(scope(consentRecords)).orderBy(asc(consentRecords.recordedAt)),
+    db.select().from(consentRecords).where(scope(consentRecords)).orderBy(asc(consentRecords.sequence)),
     db.select().from(suppressions).where(scope(suppressions)).orderBy(asc(suppressions.recordedAt)),
   ]);
   return {
@@ -125,6 +125,7 @@ export async function loadConsentState(db: Queryable, ctx: TenantContext, contac
       effectiveAt: row.effectiveAt,
       expiresAt: row.expiresAt,
       recordedAt: row.recordedAt,
+      sequence: row.sequence,
     })),
     suppressions: suppressed.map((row) => ({
       channel: row.channel as ContactChannel,

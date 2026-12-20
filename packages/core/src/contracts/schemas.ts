@@ -78,7 +78,7 @@ export const audienceKinds = ["organization", "person", "household", "partner"] 
 export const channels = ["email", "phone", "postal", "social", "ads"] as const;
 
 const range = z
-  .object({ min: z.number().nonnegative().optional(), max: z.number().nonnegative().optional() })
+  .object({ min: z.number().nonnegative().finite().optional(), max: z.number().nonnegative().finite().optional() })
   .strict()
   .refine((value) => value.min === undefined || value.max === undefined || value.min <= value.max, {
     message: "min must not exceed max",
@@ -108,7 +108,7 @@ export const audienceSpecSchema = z
       .object({
         regions: z.array(text).default([]),
         center: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).strict().optional(),
-        radiusKm: z.number().positive().optional(),
+        radiusKm: z.number().positive().finite().optional(),
       })
       .strict(),
     signals: z.array(text).default([]),

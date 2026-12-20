@@ -49,7 +49,7 @@ export function normalizeDomain(input: string): string | null {
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) ? host : null;
 }
 
-/** Lowercase, accent-free, punctuation-free name with common legal suffixes removed, for review matching only. */
+/** Lowercase, accent-free, punctuation-free name with trailing legal forms removed, for review matching only. */
 export function normalizeOrganizationName(name: string): string {
   return name
     .normalize("NFKD")
@@ -57,9 +57,10 @@ export function normalizeOrganizationName(name: string): string {
     .toLowerCase()
     .replace(/&/g, " and ")
     .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\b(inc|llc|ltd|llp|corp|corporation|co|company|limited|gmbh|sa|sarl|inc\.)\b/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+    .trim()
+    // Only trailing legal forms: "Solutions LLC" matches "Solutions", but "Corp Solutions" stays distinct.
+    .replace(/(\s+(inc|llc|ltd|llp|corp|corporation|co|company|limited|gmbh|sa|sarl))+$/, "")
+    .replace(/\s+/g, " ");
 }
 
 export function normalizeContactValue(channel: string, value: string): string {

@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database, Queryable } from "../client";
 import { ValidationError, VersionConflictError } from "../errors";
-import { contractVersions } from "../schema";
+import { contracts, contractVersions } from "../schema";
 import { createdBy, refuse, requireTenant, type TenantContext } from "../tenant-context";
 import { recordEvent } from "./events";
 
@@ -94,6 +94,7 @@ export async function saveContract(db: Database, ctx: TenantContext, input: Save
       );
     }
     await checkReferences(tx, ctx.tenantId, input.kind, data);
+    await tx.insert(contracts).values({ tenantId: ctx.tenantId, contractId, kind: input.kind }).onConflictDoNothing();
     const [row] = await tx
       .insert(contractVersions)
       .values({
@@ -155,13 +156,15 @@ export async function approveContract(
   version: number,
 ): Promise<ContractVersionRow> {
   requireTenant(ctx, "approveContract");
-  const current = await latestVersion(db, ctx.tenantId, contractId);
-  if (!current) return refuse(db, ctx, "contract", contractId, "approveContract");
-  if (current.version !== version) {
-    throw new VersionConflictError(`Only the latest version (${current.version}) can be approved`);
-  }
-  if (current.approvedAt) return current;
+  if (!(await latestVersion(db, ctx.tenantId, contractId))) return refuse(db, ctx, "contract", contractId, "approveContract");
   return db.transaction(async (tx) => {
+    // The same lock as saveContract, so a save cannot slip in between the version check and the approval.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`contract:${ctx.tenantId}:${contractId}`}))`);
+    const current = (await latestVersion(tx, ctx.tenantId, contractId))!;
+    if (current.version !== version) {
+      throw new VersionConflictError(`Only the latest version (${current.version}) can be approved`);
+    }
+    if (current.approvedAt) return current;
     const [row] = await tx
       .update(contractVersions)
       .set({ approvedBy: createdBy(ctx), approvedAt: sql`now()` })
@@ -239,6 +242,7 @@ export async function importContract(db: Database, ctx: TenantContext, json: str
       throw new VersionConflictError(`Contract ${envelope.id} is already at version ${latest.version}`);
     }
     await checkReferences(tx, ctx.tenantId, envelope.kind, envelope.data);
+    await tx.insert(contracts).values({ tenantId: ctx.tenantId, contractId: envelope.id, kind: envelope.kind }).onConflictDoNothing();
     const [row] = await tx
       .insert(contractVersions)
       .values({

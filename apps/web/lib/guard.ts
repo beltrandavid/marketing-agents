@@ -14,10 +14,10 @@ export function isPublicPath(pathname: string): boolean {
  * session lookup in `lib/session.ts`, which every data path calls.
  */
 export function guardRequest(request: NextRequest): NextResponse {
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
   if (isPublicPath(pathname) || getSessionCookie(request)) return NextResponse.next();
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const signIn = new URL("/sign-in", request.url);
-  signIn.searchParams.set("next", pathname);
+  signIn.searchParams.set("next", `${pathname}${search}`);
   return NextResponse.redirect(signIn);
 }

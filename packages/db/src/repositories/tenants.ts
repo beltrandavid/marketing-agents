@@ -15,7 +15,8 @@ export const newTenantSchema = z
       .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use lowercase letters, digits, and single hyphens")
       .max(60),
     name: z.string().trim().min(1).max(200),
-    monthlyCostCapUsd: z.number().nonnegative().finite().optional(),
+    // numeric(12, 4) holds at most 99,999,999.9999.
+    monthlyCostCapUsd: z.number().nonnegative().max(99_999_999.9999).optional(),
   })
   .strict();
 
@@ -33,6 +34,7 @@ export async function createTenant(db: Database, actor: Actor, input: NewTenant)
   return db.transaction(async (tx) => {
     const existing = await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.slug, parsed.data.slug));
     if (existing.length > 0) throw new ValidationError([{ path: "slug", message: "This slug is already in use" }]);
+    // A concurrent create can pass the check above; the unique index decides, with the same message.
     const [row] = await tx
       .insert(tenants)
       .values({
@@ -41,7 +43,9 @@ export async function createTenant(db: Database, actor: Actor, input: NewTenant)
         monthlyCostCapUsd: parsed.data.monthlyCostCapUsd?.toFixed(4) ?? null,
         createdBy: actorLabel(who),
       })
+      .onConflictDoNothing({ target: tenants.slug })
       .returning();
+    if (!row) throw new ValidationError([{ path: "slug", message: "This slug is already in use" }]);
     await recordEvent(tx, tenantContext(row!.id, who), {
       type: "tenant.created",
       subjectType: "tenant",

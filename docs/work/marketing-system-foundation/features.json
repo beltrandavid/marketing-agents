@@ -14,7 +14,7 @@
         "WI-01",
         "WI-02"
       ],
-      "pullRequest": null
+      "pullRequest": "https://github.com/videofactsai/marketing-agents/pull/1"
     },
     {
       "id": "PG-02",
@@ -30,7 +30,7 @@
         "WI-04",
         "WI-05"
       ],
-      "pullRequest": null
+      "pullRequest": "https://github.com/videofactsai/marketing-agents/pull/2"
     },
     {
       "id": "PG-03",

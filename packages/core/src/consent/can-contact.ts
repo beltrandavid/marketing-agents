@@ -67,6 +67,8 @@ export interface ConsentRecordView {
   effectiveAt: Date;
   expiresAt: Date | null;
   recordedAt: Date;
+  /** Insertion order in the ledger; breaks ties between records with the same times. */
+  sequence: number;
 }
 
 export interface SuppressionView {
@@ -95,7 +97,9 @@ export interface ConsentState {
 }
 
 const byTime = (a: ConsentRecordView, b: ConsentRecordView) =>
-  a.effectiveAt.getTime() - b.effectiveAt.getTime() || a.recordedAt.getTime() - b.recordedAt.getTime();
+  a.effectiveAt.getTime() - b.effectiveAt.getTime() ||
+  a.recordedAt.getTime() - b.recordedAt.getTime() ||
+  a.sequence - b.sequence;
 
 export function canContact(state: ConsentState, channel: ContactChannel, purpose: ContactPurpose, at: Date): ContactDecision {
   const { contactPoint } = state;
