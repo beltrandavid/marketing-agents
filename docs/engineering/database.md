@@ -1,0 +1,20 @@
+# Database Guide
+
+Back to **Engineering Documentation Index** (currently found at [README.md](README.md)). Read this before writing migration SQL, changing schema declarations, or changing code that alters transaction scope, writes, locking, conflict handling, or retries.
+
+## Platform
+
+Postgres 17 with PostGIS, run locally through Docker Compose (`npm run db:up`). The same database hosts application data and the durable-workflow system tables. The schema and migration tool is chosen in the **Marketing System Foundation design** (currently found at [docs/work/marketing-system-foundation/design.md#decisions](../work/marketing-system-foundation/design.md#decisions)).
+
+## Rules
+
+1. **Tenant isolation.** Every tenant-owned table has a non-null `tenant_id`, and every unique constraint and index that identifies a business record includes it. Queries filter by tenant in the data-access layer, never only in the UI.
+2. **Append-only ledgers.** The consent ledger and the event log are insert-only. Corrections are new rows that supersede earlier ones. No `UPDATE` or `DELETE` paths exist in application code for them.
+3. **Migrations are forward-only.** A committed migration is never edited. Fix forward with a new migration. Every migration is reviewed as SQL, including generated SQL.
+4. **Safe defaults.** Set a short `lock_timeout` (2s) and `statement_timeout` (30s) in migrations unless a reviewed exception is recorded in the work item. Create large indexes concurrently, outside a transaction.
+5. **Idempotent writes.** External side effects and job steps carry idempotency keys with a unique constraint, so retries cannot duplicate a send or a charge.
+6. **Provenance columns.** Facts from outside sources store the source URL, retrieval time, and snapshot hash next to the value or in a linked evidence table.
+
+## Evidence for a database change
+
+Record, per migration file: what it changes, its lock and rewrite behavior, its rollback or fix-forward path, and where it ran (local, integrated, deployed), keeping those results apart in the work item's evidence.

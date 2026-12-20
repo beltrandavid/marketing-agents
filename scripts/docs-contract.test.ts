@@ -17,7 +17,6 @@ const kickoffSections = ["Problem and baseline", "Users and roles", "Scope", "Re
 const designSections = ["Orientation", "Architecture and data flow", "Contracts and integration", "Failure and security", "Compatibility and rollout", "Decisions"];
 const sections = (names: string[]) => names.map((name) => `## ${name}\n\nDocumented behavior.\n`).join("\n");
 const frontmatter = (metadata: unknown, body: string) => `---\n${stringify(metadata)}---\n${body}`;
-const auditedLegacyInventory = readFileSync(new URL("../docs/engineering/documentation/legacy-initiatives.json", import.meta.url), "utf8");
 let root: string;
 
 function put(file: string, content: string) {
@@ -72,7 +71,6 @@ function evidence(patch: Partial<ValidationEvidence> = {}): ValidationEvidence {
 
 beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), "docs-contract-"));
-  put("docs/engineering/documentation/legacy-initiatives.json", auditedLegacyInventory);
   put("docs/features/example/README.md", "# Example feature\n\n## Behavior\n\nCurrent behavior is verified by linked evidence.\n");
   mkdirSync(path.join(root, "docs/work"), { recursive: true });
 });
@@ -140,34 +138,24 @@ describe("initiative profiles and deterministic generation", () => {
     expect(errors()).toContain("Broken local link: ../../../src/future.test.ts");
   });
 
-  it("exempts legacy records while rejecting unversioned new directories", () => {
-    put("docs/work/auth/history.md", "# Old\n[Preserved old pointer](missing.md)");
-    put("docs/work/tracking/history.md", "# Cross-feature legacy tracking");
+  it("skips tracking while rejecting unversioned new directories", () => {
+    put("docs/work/tracking/history.md", "# Cross-feature tracking");
     expect(errors()).toBe("");
     put(`${initiative}/notes.md`, "# Undeclared new initiative");
     expect(errors()).toContain("example/README.md: Required document does not exist");
   });
 
-  it("validates a legacy initiative once it opts into any contract version", () => {
-    put("docs/work/auth/README.md", frontmatter({ ...entryMetadata(), contract_version: 4, initiative: "auth" }, `# Initiative Entry\n\n${sections(entrySections)}`));
+  it("rejects an unsupported or incomplete contract version", () => {
+    writeEntry({ contract_version: 4 as never });
     expect(errors()).toContain("Unsupported contract_version");
-    put("docs/work/auth/README.md", frontmatter({ ...entryMetadata(), contract_version: 2, initiative: "auth" }, `# Initiative Entry\n\n${sections(entrySections)}`));
-    expect(errors()).toContain("auth/README.md: Metadata delivery_groups: Required");
-  });
-
-  it("rejects additions to the audited legacy inventory", () => {
-    const inventory = JSON.parse(auditedLegacyInventory);
-    inventory.initiatives.push("example");
-    put("docs/engineering/documentation/legacy-initiatives.json", JSON.stringify(inventory));
-    put(`${initiative}/notes.md`, "# Undeclared new initiative");
-    expect(errors()).toContain("Audited legacy inventory changed");
-    expect(errors()).toContain("example/README.md: Required document does not exist");
+    writeEntry({ contract_version: 2 });
+    expect(errors()).toContain("example/README.md: Metadata delivery_groups: Required");
   });
 
   it.each([
     "docs/engineering/new-guide.md",
     "docs/work/tracking/new-report.md",
-    "docs/work/auth/historical-note.md",
+    "docs/archive/historical-note.md",
   ])("validates submitted Markdown outside adopted initiatives: %s", (file) => {
     put(file, "# Submitted document\n\n[Missing target](missing.md)\n");
     expect(errors()).toBe("");
@@ -181,9 +169,7 @@ describe("initiative profiles and deterministic generation", () => {
     expect(errors()).toBe("");
   });
 
-  it("rejects malformed inventories and non-initiative generation targets", () => {
-    put("docs/engineering/documentation/legacy-initiatives.json", "not JSON");
-    expect(errors()).toContain("Invalid legacy inventory");
+  it("rejects non-initiative generation targets", () => {
     expect(() => generateBreakdown(root, "docs/features/example")).toThrow("direct initiative directory");
   });
 });
@@ -1499,8 +1485,8 @@ describe("typed handoffs and validation evidence", () => {
   });
 
   it("checks a typed handoff submitted outside an adopted initiative", () => {
-    const file = "docs/work/auth/evidence/auth-handoff-2026-11-18.md";
-    put("docs/work/auth/README.md", "# Legacy auth records\n");
+    const file = "docs/engineering/handoffs/engineering-handoff-2026-11-18.md";
+    put("docs/engineering/README.md", "# Engineering records\n");
     writeHandoff({ continuation: "../README.md" }, handoffBody({ Continuation: undefined }), file);
     expect(errors()).toBe("");
     expect(checkDocumentation(root, [file]).errors.join("\n")).toContain("Missing section: ## Continuation");
@@ -1549,7 +1535,7 @@ describe("specification, templates, skill, and checker stay aligned", () => {
     expect(repositoryFile(".cursor/skills/context-handoff/SKILL.md")).toContain("../../../.agents/skills/context-handoff/SKILL.md");
   });
 
-  it("the handoff skill carries the contract's grouping steps, group fields, and generated order", () => {
+  it("msf WI-01-T02: the handoff skill carries the contract's grouping steps, group fields, and generated order", () => {
     const contract = repositoryFile(`${documentation}/feature-contract.md`);
     const skill = repositoryFile(".agents/skills/context-handoff/SKILL.md");
     const section = contract.slice(contract.indexOf("### How to decide the groups"), contract.indexOf("### Metadata"));
@@ -1578,13 +1564,12 @@ describe("specification, templates, skill, and checker stay aligned", () => {
     expect(JSON.parse(read(`${target}/features.json`)).contractVersion).toBe(3);
   });
 
-  it("WI-04-T01: the contract and both skills describe the version 3 rules the checker enforces", () => {
+  it("WI-04-T01: the contract and the handoff skill describe the version 3 rules the checker enforces", () => {
     const contract = repositoryFile(`${documentation}/feature-contract.md`);
     for (const value of ["`mvp`", "`fast-follow`", "`future`", "`vitest`", "`playwright`", "`python-unittest`", "`features.json`"]) expect(contract).toContain(value);
     for (const heading of ["## Version 3: tiers and test selectors", "### Tiers", "### Finding each automated test", "### The tier-ordered breakdown", "### The generated features file", "### Adopting version 3"]) {
       expect(contract).toContain(`\n${heading}\n`);
     }
-    expect(repositoryFile(".agents/skills/migrate-feature-docs/SKILL.md")).toContain("feature-contract.md#adopting-version-3");
     expect(repositoryFile(".agents/skills/context-handoff/SKILL.md")).toContain("feature-contract.md#adopting-version-3");
     expect(repositoryFile(`${documentation}/templates/README.md`)).toContain("The full templates declare `contract_version: 3`.");
   });

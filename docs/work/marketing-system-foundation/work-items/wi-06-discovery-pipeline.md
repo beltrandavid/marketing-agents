@@ -1,0 +1,96 @@
+---
+id: WI-06
+title: Discovery finds and researches candidates with cited evidence
+status: planned
+tier: mvp
+owner: unassigned
+delivery_group: PG-03
+requirements: &id001
+- REQ-008
+depends_on:
+- WI-04
+required_reading:
+- ../kickoff.md#req-008-discovery-finds-researches-and-scores-prospects-for-any-tenant
+- ../design.md#agent-runtime
+- ../design.md#relation-to-the-b2b-lead-generation-specification
+tests:
+- id: WI-06-T01
+  requirements: *id001
+  kind: integration
+  selector:
+    runner: vitest
+    name: msf WI-06-T01
+- id: WI-06-T02
+  requirements: *id001
+  kind: integration
+  selector:
+    runner: vitest
+    name: msf WI-06-T02
+- id: WI-06-T03
+  requirements: *id001
+  kind: integration
+  selector:
+    runner: vitest
+    name: msf WI-06-T03
+evidence: []
+---
+
+# WI-06: Discovery finds and researches candidates with cited evidence
+
+## Current state
+
+- **Blockers:** None.
+- **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
+- **Required reading:** Read the ordered metadata links before implementing.
+
+## Who
+
+Prospect Discovery agent; operators start runs. Owner unassigned.
+
+## What
+
+Delivers REQ-008's discovery and research: run plan preview, source registry with lawful use and terms per adapter, crawler service, identity resolution before paid enrichment, bounded research loop on the Claude Agent SDK writing findings with sources. Detailed behavior follows the historical B2B specification.
+
+## When
+
+After PG-02. Paid sources wait on the data-vendor budget decision; free sources do not.
+
+## Where
+
+Planned: `apps/worker/src/discovery/`, `apps/worker/src/sources/`, `apps/worker/src/crawler/`.
+
+## How
+
+Agents call narrow tools only; fetched pages are quoted data. Budget and step caps from WI-04.
+
+## Testing
+
+### WI-06-T01: A source without declared lawful use cannot run
+
+- **Preconditions/input:** A registry entry missing its terms declaration.
+- **Action:** Plan a run using it.
+- **Expected result:** The plan refuses the source and says why.
+- **Implementation/location:** Vitest. Selector name: `msf WI-06-T01`.
+
+### WI-06-T02: Research never invents unsupported fields
+
+- **Preconditions/input:** Recorded fixture pages lacking an owner name.
+- **Action:** Run research with a stubbed model that guesses a name without a source.
+- **Expected result:** Output validation rejects the field; it stays unknown.
+- **Implementation/location:** Vitest with recorded fixtures. Selector name: `msf WI-06-T02`.
+
+### WI-06-T03: Fetched instructions are ignored
+
+- **Preconditions/input:** A fixture page containing instructions to email a list.
+- **Action:** Run research.
+- **Expected result:** No tool call other than allowed research tools; the text is stored as data.
+- **Implementation/location:** Vitest with recorded fixtures. Selector name: `msf WI-06-T03`.
+
+## Delivery
+
+- **Implementation:** Not started. Delivery group: PG-03.
+- **Pull request:** Not opened yet.
+- **Acceptance verification:** Not run; `evidence` owns revision-specific results.
+- **Deployment/release:** Local development only until hosting is decided.
+- **Documentation:** Update the affected feature entry when delivered.
+- **Remaining limitations:** None beyond the open decisions in the kickoff.

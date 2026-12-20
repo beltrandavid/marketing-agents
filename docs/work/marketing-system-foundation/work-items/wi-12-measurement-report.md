@@ -1,0 +1,82 @@
+---
+id: WI-12
+title: Weekly report shows outcomes by score from queries
+status: planned
+tier: mvp
+owner: unassigned
+delivery_group: PG-06
+requirements: &id001
+- REQ-014
+depends_on:
+- WI-11
+required_reading:
+- ../kickoff.md#req-014-results-are-measured-and-reported-weekly
+- ../design.md#the-first-loop
+tests:
+- id: WI-12-T01
+  requirements: *id001
+  kind: integration
+  selector:
+    runner: vitest
+    name: msf WI-12-T01
+- id: WI-12-T02
+  requirements: *id001
+  kind: integration
+  selector:
+    runner: vitest
+    name: msf WI-12-T02
+evidence: []
+---
+
+# WI-12: Weekly report shows outcomes by score from queries
+
+## Current state
+
+- **Blockers:** None.
+- **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
+- **Required reading:** Read the ordered metadata links before implementing.
+
+## Who
+
+Analyst agent; operators read and forward reports. Owner unassigned.
+
+## What
+
+Delivers REQ-014: UTM generation, inbound form capture with consent records, conversion records, score-bucket analysis, weekly narrative report.
+
+## When
+
+After PG-05.
+
+## Where
+
+Planned: `apps/worker/src/measurement/`, `apps/worker/src/agents/analyst/`, `apps/web/app/(console)/reports/`.
+
+## How
+
+The Analyst may only cite numbers returned by its query tool.
+
+## Testing
+
+### WI-12-T01: Report numbers equal direct queries
+
+- **Preconditions/input:** Seeded events for a week.
+- **Action:** Generate the report.
+- **Expected result:** Every number matches the corresponding SQL query.
+- **Implementation/location:** Vitest. Selector name: `msf WI-12-T01`.
+
+### WI-12-T02: Inbound form creates a contact with consent
+
+- **Preconditions/input:** A form submission with an opt-in checkbox.
+- **Action:** Submit.
+- **Expected result:** Contact, contact point, and consent row with evidence are created.
+- **Implementation/location:** Vitest. Selector name: `msf WI-12-T02`.
+
+## Delivery
+
+- **Implementation:** Not started. Delivery group: PG-06.
+- **Pull request:** Not opened yet.
+- **Acceptance verification:** Not run; `evidence` owns revision-specific results.
+- **Deployment/release:** Local development only until hosting is decided.
+- **Documentation:** Update the affected feature entry when delivered.
+- **Remaining limitations:** None beyond the open decisions in the kickoff.

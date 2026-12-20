@@ -2,13 +2,12 @@
 
 Start with the **Documentation Guide** (currently found at [docs/README.md](../../README.md#task-router)) and follow its **Task Router**. This contract defines how to author and maintain feature work after that route selects the relevant feature and initiative. The guide owns navigation policy; this contract owns document responsibilities and the authoring format. Version 3 is the format for new full initiatives. Version 2 added [delivery groups](#delivery-groups), which record the pull request each work item ships in and the order those pull requests merge. Version 3 keeps them and adds a [tier and a test selector](#version-3-tiers-and-test-selectors) to each work item still to be delivered, a breakdown ordered by tier, and a generated `features.json`. Version 1 and 2 initiatives stay valid as written and are not converted in bulk; one adopts version 3 when it next plans work, by the [adoption steps](#adopting-version-3). Lightweight records stay on version 1, or adopt only version 3's test rules.
 
-Use the **Feature Documentation Templates** (currently found at [templates/README.md](templates/README.md)) for copyable scaffolds. When resuming legacy work, use the **Migrate Feature Documentation** skill (currently found at [.agents/skills/migrate-feature-docs/SKILL.md](../../../.agents/skills/migrate-feature-docs/SKILL.md)). To save a plan as documentation or hand off existing work, use the **Context Handoff** skill (currently found at [.agents/skills/context-handoff/SKILL.md](../../../.agents/skills/context-handoff/SKILL.md)).
+Use the **Feature Documentation Templates** (currently found at [templates/README.md](templates/README.md)) for copyable scaffolds. To save a plan as documentation or hand off existing work, use the **Context Handoff** skill (currently found at [.agents/skills/context-handoff/SKILL.md](../../../.agents/skills/context-handoff/SKILL.md)).
 
 ## Choose a profile
 
 - **Full:** new features and material behavior changes, including changes to permissions, shared contracts, user journeys, data lifecycles, or rollout behavior. Complete kickoff and shared design before decomposing dependent implementation, then group the work items into pull requests.
 - **Light:** a bounded small fix, maintenance task, or documentation adoption with no active product initiative. One `README.md` contains the required context, requirement IDs, item status, scenarios, and evidence. Expand to full if the work develops shared design decisions or multiple independently owned items.
-- **Legacy:** existing initiatives remain historical until explicitly adopted. New initiatives must use full or light. Do not rename or bulk-convert historical work to make it appear verified.
 
 ## Full initiative structure
 
@@ -88,7 +87,7 @@ A delivery group is the set of work items proposed for one pull request in one r
 
 Review attention is the scarce resource. Every pull request costs a review cycle: reviewer time, automated review rounds, CI runs, and a merge. Many small pull requests pay that cost again and again for changes that needed little scrutiny. One oversized or mixed pull request pays it badly, because a hard change buried among easy ones gets the same skim as everything around it.
 
-Group to get the fewest pull requests in which every hard change still receives a focused, thorough review. Enough change should go into each pull request to justify its review cycle, even when the items are unrelated. The exception is work that is complex or large: it gets a pull request of its own.
+This repository favors shipping speed. Group to get the fewest pull requests that each deliver one working, end-to-end slice of the product, while every hard change can still be found and reviewed with focus. A slice may combine several demanding items when they only make sense together, such as a shared contract, the service that implements it, and the first agent that uses it. Only work that redraws a boundary other slices rely on in a way that is hard to reverse gets a pull request of its own.
 
 ### How to decide the groups
 
@@ -100,14 +99,16 @@ Decide the groups after the work items and their dependencies are written. Work 
    - *Demanding:* complex or large. Complex means intricate logic, concurrency, recovery or rollback paths, a change that redraws a boundary other work relies on, or anything hard to reverse. Large means a lot of new hand-written code.
 
    When an item still fits two descriptions, the more demanding one applies.
-2. **Give each demanding item a pull request to itself.** A small prerequisite, or the tests and documentation that only make sense with it, may ride along. A second demanding item may not. Neither may unrelated routine work that would dilute the review. A routine item that depends on the demanding one goes in a later group.
+2. **Group demanding items by the slice they ship.** Demanding items that together deliver one working capability share a pull request, with their tests and documentation. Keep a demanding item alone only when it is hard to reverse and other slices depend on it, such as a destructive data migration or a change to credential handling. Unrelated demanding work goes in its own slice. The rationale names the parts the reviewer must read most closely, in reading order.
 3. **Keep mechanical change apart from edits to the same content.** Move or import first and change afterwards, so the later diff shows only the real edits. A mechanical group names the check that proves it, and reviewers verify that check instead of reading every line. Generated output that has to ship with its source, such as a migration generated from a declaration, stays with that source.
 4. **Bundle routine items until the pull request is worth a review cycle,** related or not. Bundle only items that land in the same repository, can be released together, and will be ready at about the same time. Leave out an item that waits on outside facts, an operator action, or an open decision, because it would hold the finished work back with it.
 5. **Keep each group's diff as small as its items allow.** Prefer the change that touches less. Leave opportunistic cleanup out unless the cleanup is the work item.
 6. **Derive the order from the work-item dependencies.** A group depends, directly or through other groups, on every group that holds something its own items depend on. Add a further dependency only for a real merge-order constraint, such as two groups rewriting the same file, and say so in the rationale. Groups with no dependency path between them can be reviewed and merged in either order, or at the same time.
 7. **Write the reason down.** Each group's `rationale` says in a sentence or two why these items share a pull request or why this item is alone. For a mechanical group it also says how the change is verified.
 
-There is no line-count limit. Apply this test instead: a reviewer can read every hand-written line of the group in one sitting, and the hardest part of the group still gets the attention it needs with everything else beside it. A group that fails the test is split. A group so small that nobody needs to think about it joins a neighbor, when steps 2 and 3 allow one.
+There is no line-count limit. Apply this test instead: the group ships something that works end to end, and a reviewer guided by the rationale can find and focus on its hardest parts. Split a group only when its parts can ship independently and keeping them together would bury a hard-to-reverse change. A group that delivers no working capability on its own joins a neighbor, when steps 2 and 3 allow one.
+
+This rule departs deliberately from the source contract in `videofactsai/portfolio-paths`, which gives every demanding item a pull request of its own. The departure is recorded in the **Marketing System Foundation design** (currently found at [docs/work/marketing-system-foundation/design.md#decisions](../../work/marketing-system-foundation/design.md#decisions)).
 
 ### Metadata
 
@@ -126,7 +127,7 @@ delivery_groups:
     title: Separate portable behavior from repository settings
     repository: example-org/tools
     depends_on: [PG-01]
-    rationale: Demanding. Changes an operational boundary, so it is reviewed alone.
+    rationale: Demanding. Redraws an operational boundary other slices rely on and is hard to reverse, so it is reviewed alone.
 ```
 
 ```yaml
@@ -363,4 +364,4 @@ Validation covers structure, metadata, local document links/anchors, required-re
 
 The checker's section lists, this contract's tables, and the templates' headings are compared by regression tests in [scripts/docs-contract.test.ts](../../../scripts/docs-contract.test.ts). Change all three together. Its reading scope is the contract files, work items/evidence, navigation entries, declared required-reading closure, and Markdown added, modified, or moved since the CI base revision. An ordinary link to historical material does not recursively lint that entire archive unless that document is itself submitted. Copyable templates are incomplete scaffolds until their placeholders and destination-relative links are filled; the checker excludes those scaffold files from changed-document link checks. They are not adopted initiatives.
 
-The audited legacy inventory is grandfathered until adoption and its slug set is pinned in the validator; changing the inventory alone fails validation. New initiative directories must carry the contract; do not add exceptions to hide new work. CI validates submitted documentation, does not require a documentation file for every code-only PR, and cannot establish semantic completeness or truth. Agents and reviewers still check that requirements match the request, scenarios test meaningful behavior, and evidence supports the claimed state.
+Every initiative directory under `docs/work/` must carry the contract; there is no legacy exemption in this repository. CI validates submitted documentation, does not require a documentation file for every code-only PR, and cannot establish semantic completeness or truth. Agents and reviewers still check that requirements match the request, scenarios test meaningful behavior, and evidence supports the claimed state.

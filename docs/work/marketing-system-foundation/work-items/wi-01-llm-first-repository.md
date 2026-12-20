@@ -1,0 +1,80 @@
+---
+id: WI-01
+title: Repository routes agents through the documentation contract
+status: in-progress
+tier: mvp
+owner: claude
+delivery_group: PG-01
+requirements: &id001
+- REQ-016
+depends_on: []
+required_reading:
+- ../kickoff.md#req-016-the-repository-is-llm-first
+- ../design.md#delivery-groups
+- ../design.md#decisions
+tests:
+- id: WI-01-T01
+  requirements: *id001
+  kind: static
+- id: WI-01-T02
+  requirements: *id001
+  kind: unit
+  path: ../../../../scripts/docs-contract.test.ts
+  selector:
+    runner: vitest
+    name: msf WI-01-T02
+evidence: []
+---
+
+# WI-01: Repository routes agents through the documentation contract
+
+## Current state
+
+- **Blockers:** None.
+- **Next action:** Finish the PG-01 pull request and record evidence at its head commit.
+- **Required reading:** Read the ordered metadata links before implementing.
+
+## Who
+
+Implemented by Claude for the owner, who reviews the pull request. Every later agent and contributor is affected.
+
+## What
+
+Delivers REQ-016: AGENTS.md and CLAUDE.md entry points, the Documentation Guide and indexes, the imported version 3 contract with the slice-based grouping rule, templates, the context-handoff skill, the checker with its tests, and CI running lint, typecheck, tests, and `docs:check`. Excludes the review-loop skills from the source repository.
+
+## When
+
+First group. Complete when CI passes on the PG-01 pull request and this plan passes `docs:check`.
+
+## Where
+
+Existing: [AGENTS.md](../../../../AGENTS.md), [docs/README.md](../../../README.md), [feature-contract.md](../../../engineering/documentation/feature-contract.md), [SKILL.md](../../../../.agents/skills/context-handoff/SKILL.md), [docs-contract.ts](../../../../scripts/docs-contract.ts). Planned: `.github/workflows/ci.yml` in this group.
+
+## How
+
+The verbatim import sits in the first commit, verified by its sha256 manifest; this item's diff is edits only. The grouping rule change keeps the seven-step structure so the checker's alignment test still compares contract and skill.
+
+## Testing
+
+### WI-01-T01: The plan passes the documentation checker
+
+- **Preconditions/input:** This initiative's records and generated breakdown.
+- **Action:** Run `npm run docs:check`.
+- **Expected result:** Exit code 0 with no errors.
+- **Implementation/location:** Static check in CI.
+
+### WI-01-T02: Contract grouping steps and the skill stay aligned
+
+- **Preconditions/input:** The edited contract and context-handoff skill.
+- **Action:** Run the alignment test.
+- **Expected result:** The skill carries the contract's seven grouping steps in order, including the slice rule.
+- **Implementation/location:** Vitest in scripts/docs-contract.test.ts. Selector name: `msf WI-01-T02`.
+
+## Delivery
+
+- **Implementation:** In progress in the PG-01 pull request. Delivery group: PG-01.
+- **Pull request:** Not opened yet.
+- **Acceptance verification:** Not run; `evidence` owns revision-specific results.
+- **Deployment/release:** Local development only until hosting is decided.
+- **Documentation:** Update the affected feature entry when delivered.
+- **Remaining limitations:** None beyond the open decisions in the kickoff.

@@ -1,0 +1,16 @@
+{
+  "name": "@marketing-agents/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@marketing-agents/core": "0.0.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": { "@types/pg": "^8.15.0" }
+}
