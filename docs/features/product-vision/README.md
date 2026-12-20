@@ -50,7 +50,7 @@ Split the system by capability, not by channel or funnel stage. Channels (email,
 | 6 | Organic Search and Content | Acquisition | Keyword strategy, briefs, audits, content calendar, publishing. | Publishes, with approval |
 | 7 | Presence, Listings and Reputation | Acquisition | Maps and directory listings, review requests and replies, social mentions. | Public replies; negative-review replies always approved |
 | 8 | Partnerships, Affiliates and PR | Acquisition | Referral partners, affiliates, influencers, press, events. | Outreach through Conversation |
-| 9 | Conversation | Conversion | Single owner of one-to-one messaging before conversion: outreach, inbound replies, qualification, booking, handoff. | Sends through the gateway |
+| 9 | Conversation | Conversion | Single owner of one-to-one messaging to contacts with no conversion and no nurture opt-in: outreach, inbound replies, qualification, booking, handoff. | Sends through the gateway |
 | 10 | Funnel and Experimentation | Conversion | Landing pages, forms, lead magnets, experiment design and decisions. | Live site changes, with approval |
 | 11 | Creative Studio | Conversion | Copy, images, scripts, ad variants grounded in Brand Voice, findings, and approved claims. | None |
 | 12 | Lifecycle and Retention | Retention | Onboarding, post-purchase, win-back, upsell, referral and review asks, nurture, list hygiene. | Sends through the gateway |

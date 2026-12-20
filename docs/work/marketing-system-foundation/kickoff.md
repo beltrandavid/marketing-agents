@@ -113,7 +113,7 @@ Success for the first loop, measured per tenant over its first four weeks of sen
 ### REQ-012: The Conversation agent runs one-to-one email
 
 - **Actor and trigger:** an approved campaign targeting prospects, or an inbound inquiry.
-- **Expected behavior:** writes first-touch and follow-up emails to partners or prospects and fast replies to inbound inquiries, qualifies, proposes a meeting, and hands off to the operator with a context packet. It is the only agent that messages a given contact before conversion, and it sends only through the gateway from a verified outreach domain.
+- **Expected behavior:** writes first-touch and follow-up emails to partners or prospects and fast replies to inbound inquiries, qualifies, proposes a meeting, and hands off to the operator with a context packet. It is the only agent that messages a contact with no recorded conversion and no nurture opt-in, and it sends only through the gateway from a verified outreach domain.
 - **Failure behavior:** a second sequence to the same contact is refused; replies stop a sequence.
 - **Acceptance:** for each first tenant, messages send through approval, replies are threaded, and handoffs reach the operator.
 
