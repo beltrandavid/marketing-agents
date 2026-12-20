@@ -42,9 +42,9 @@ Merge order from the generated breakdown: PG-01, then PG-02, then PG-03 and PG-0
 Open decisions, from the kickoff:
 
 - Second tenant: decided later the same day, the owner's marketing agency (car dealership third).
-- Data-vendor budget — blocks paid sources in WI-06.
-- Hosting — blocks deployment, not local work.
-- Sending provider and outreach domains — blocks WI-09's email adapter and WI-11 live sending.
+- Data-vendor budget: decided later the same day, a hard cap of $100 a month.
+- Hosting: console on Vercel decided; worker and database hosts proposed in sources/2026-12-20-infrastructure-research.md — blocks deployment, not local work.
+- Outreach sending stack: separate outreach domains per tenant decided; providers proposed in the infrastructure research — blocks WI-09's live email adapter and WI-11 live sending.
 
 Decisions made: slice-based delivery groups, no legacy exemption, the stack, DBOS and the Claude Agent SDK, Drizzle, and default autonomy, all recorded in the design's Decisions.
 

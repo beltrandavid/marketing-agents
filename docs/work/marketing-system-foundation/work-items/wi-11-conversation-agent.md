@@ -35,7 +35,7 @@ evidence: []
 
 ## Current state
 
-- **Blockers:** Partial. Live sending (WI-11-T03) waits on the sending-provider and outreach-domain decision. Sequencing, reply handling, and handoff can be built and tested in dry-run.
+- **Blockers:** Partial. Live sending (WI-11-T03) waits on approval of the proposed outreach sending stack (kickoff Open decisions). Sequencing, reply handling, and handoff can be built and tested in dry-run.
 - **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
 - **Required reading:** Read the ordered metadata links before implementing.
 
@@ -45,7 +45,7 @@ Conversation agent; operators approve and receive handoffs. Owner unassigned.
 
 ## What
 
-Delivers REQ-012: sequences to approved prospects, inbound inquiry replies, qualification, meeting proposal, handoff packet; single owner per contact.
+Delivers REQ-012: sequences to approved prospects, inbound inquiry replies, qualification, meeting proposal, handoff packet; single owner per contact. Sends only from the tenant's own warmed outreach domains, within each mailbox's daily cap.
 
 ## When
 

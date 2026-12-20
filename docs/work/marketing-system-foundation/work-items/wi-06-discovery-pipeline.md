@@ -41,7 +41,7 @@ evidence: []
 
 ## Current state
 
-- **Blockers:** Partial. Paid sources wait on the data-vendor budget decision (kickoff Open decisions); free sources, the crawler, and the research loop can proceed.
+- **Blockers:** None. Paid sources share a hard cap of $100 a month across tenants.
 - **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
 - **Required reading:** Read the ordered metadata links before implementing.
 
@@ -55,7 +55,7 @@ Delivers REQ-008's discovery and research: run plan preview, source registry wit
 
 ## When
 
-After PG-02. Paid sources wait on the data-vendor budget decision; free sources do not.
+After PG-02. Paid sources stay within the $100 monthly data-vendor cap.
 
 ## Where
 

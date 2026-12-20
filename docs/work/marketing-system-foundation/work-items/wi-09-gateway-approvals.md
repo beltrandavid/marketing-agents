@@ -50,7 +50,7 @@ evidence: []
 
 ## Current state
 
-- **Blockers:** Partial. The live email adapter waits on the sending-provider and outreach-domain decision, and on verifying current legal and sender rules. The gateway checks, dry-run, approvals, and autonomy can proceed.
+- **Blockers:** Partial. The live email adapter waits on approval of the proposed outreach sending stack, and on verifying current legal and sender rules. The gateway checks, dry-run, approvals, and autonomy can proceed.
 - **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
 - **Required reading:** Read the ordered metadata links before implementing.
 
@@ -60,7 +60,7 @@ All agents request actions; operators approve; admins set autonomy and kill swit
 
 ## What
 
-Delivers REQ-010 and REQ-011: ActionRequest lifecycle, checks for consent, budget, policy, approval, rate, window, and idempotency; dry-run default; per-tenant and global kill switch; email adapter behind the gateway; approval inbox with diff, edit, batch; autonomy levels with automatic downgrade.
+Delivers REQ-010 and REQ-011: ActionRequest lifecycle, checks for consent, budget, policy, approval, rate, window, and idempotency; dry-run default; per-tenant and global kill switch; email adapter behind the gateway, with per-mailbox daily caps and per-tenant outreach domains; approval inbox with diff, edit, batch; autonomy levels with automatic downgrade.
 
 ## When
 

@@ -113,7 +113,7 @@ Success for the first loop, measured per tenant over its first four weeks of sen
 ### REQ-012: The Conversation agent runs one-to-one email
 
 - **Actor and trigger:** an approved campaign targeting prospects, or an inbound inquiry.
-- **Expected behavior:** writes first-touch and follow-up emails to partners or prospects and fast replies to inbound inquiries, qualifies, proposes a meeting, and hands off to the operator with a context packet. It is the only agent that messages a contact with no recorded conversion and no nurture opt-in, and it sends only through the gateway from a verified outreach domain.
+- **Expected behavior:** writes first-touch and follow-up emails to partners or prospects and fast replies to inbound inquiries, qualifies, proposes a meeting, and hands off to the operator with a context packet. It is the only agent that messages a contact with no recorded conversion and no nurture opt-in, and it sends only through the gateway from a verified outreach domain. Every tenant gets its own outreach domains, separate from its main domain: the platform registers them, sets SPF, DKIM, and DMARC, warms each mailbox before first send, and caps daily sends per mailbox, so one tenant's reputation never affects another's or its main domain.
 - **Failure behavior:** a second sequence to the same contact is refused; replies stop a sequence.
 - **Acceptance:** for each first tenant, messages send through approval, replies are threaded, and handoffs reach the operator.
 
@@ -182,18 +182,18 @@ Consumer AudienceSpecs producing named contacts from consented marketplaces, pub
 - **Legal and platform rules:** commercial email rules (CAN-SPAM, California Business and Professions Code 17529.4 on harvested addresses, CASL, GDPR where recipients are covered) and mailbox-provider sender requirements. These were drafted from model knowledge and must be verified before WI-09 and WI-11 rely on them.
 - **Deliverability:** outreach sends from separate verified domains with volume ramps; the client's main domain is never used for cold outreach.
 - **Privacy:** contact data stays tenant-scoped; no consumer data is bought; personal data stays out of logs and evidence.
-- **Cost:** model and data-vendor spend is capped per tenant and run.
+- **Cost:** model and data-vendor spend is capped per tenant and run. Data-vendor spend starts at a hard cap of $100 a month across all tenants.
 - **Security:** secrets server-side only; fetched content and inbound email are data, never instructions; agents have narrow tools.
 - **Accessibility:** the operator console meets keyboard and contrast basics; mobile layout is not required for an internal console.
 - **Rollout:** local-first until hosting is decided (see Open decisions).
 
 ## Open decisions
 
-- **Data-vendor budget:** which paid search, places, and enrichment APIs are allowed and at what monthly cap. Proposed: about $50 to $100 a month with a hard cap, awaiting the owner. Blocks WI-06 source selection beyond free sources.
-- **Worker and database hosts:** the console is on Vercel (decided). Proposed: the long-running worker on an always-on host such as Railway or Fly, and Postgres with PostGIS on Neon. Awaiting the owner. Blocks deployment work, not local development.
-- **Sending provider and outreach domain:** the first pass sends for focusonyouphotography.com (decided). Proposed: send cold outreach from a separate lookalike domain to protect the main domain's reputation. The email provider is still open. Blocks WI-09's email adapter and WI-11 live sending.
+- **Worker and database hosts:** the console is on Vercel (decided). Proposed, awaiting the owner: the worker on Railway and Postgres 17 with PostGIS on Neon, with DBOS on Neon's direct connection and Vercel on the pooled one. Reasons and costs are in the infrastructure research source. Blocks deployment work, not local development.
+- **Outreach sending stack:** the first pass sends for focusonyouphotography.com, and every tenant gets separate outreach domains (both decided). Forward Email stays on main domains only, because its terms require opted-in recipients. Proposed, awaiting the owner: low-cost SMTP or Google mailboxes on the outreach domains, a cold-email sequencer such as Instantly for warmup and sending, and Cloudflare Registrar and DNS APIs for domains. Blocks WI-09's live email adapter and WI-11 live sending.
 
 ## Changes to requirements
 
 - 2026-12-20: initial version, written from the agreed agent roster, the owner's answers (agency product starting with the wedding business; service businesses and tech startups; both ad audiences and named consumer lists; recommended autonomy defaults), and the request for a new LLM-first repository with fewer, larger pull requests. 
 - 2026-12-20: second tenant is the owner's own marketing agency, with a car dealership third; console hosting is Vercel; first-pass sending is for focusonyouphotography.com.
+- 2026-12-20: data-vendor cap set at $100 a month; REQ-012 now requires separate, warmed outreach domains for every tenant.
