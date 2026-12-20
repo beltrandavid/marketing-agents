@@ -32,7 +32,3 @@ The two typed templates keep their guidance in HTML comments. A section that sti
 Paths inside copied files are relative to their intended destination, not this template directory. Replace every `replace-*` value, explanatory instruction, and example title; adjust heading anchors and feature/code references. Select real scenario kinds/locations and record only actual evidence. Templates are intentionally incomplete and must not be treated as passing records or completed work.
 
 Retain required headings even when a concern does not apply, stating why. Requirements, work items, and scenarios use stable IDs. For blocked/deferred items, add `reason`; for confirmed-done, add `confirmation` with date and source. Run `npm run docs:check` after filling the records and regenerating full breakdowns.
-
-## Retired filenames
-
-The numbered project prompts, `EPIC_Template.md`, `task_template.md`, and `SHARED_REQUIREMENTS_TEMPLATE.md` remain short compatibility routers. Their original contents are preserved in **Archived Documentation Templates** (currently found at [legacy-templates/README.md](../../../archive/documentation/legacy-templates/README.md)). Do not follow the old global-context or staged implementation workflow.

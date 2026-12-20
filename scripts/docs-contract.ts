@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -131,10 +130,6 @@ const evidenceDocumentSchema = z.object({
   document_version: z.literal(1),
   required_reading: strings.optional(),
 }).strict();
-const legacySchema = z.object({
-  version: z.literal(1),
-  initiatives: strings,
-}).strict();
 
 const entryHeadings = ["Goal", "Source authority", "Reading order", "Historical sources"];
 const itemHeadings = ["Current state", "Who", "What", "When", "Where", "How", "Testing", "Delivery"];
@@ -157,9 +152,6 @@ export const requiredSections: Readonly<Record<"entry" | "kickoff" | "design" | 
 };
 /** Header of the table every typed handoff keeps under "Scenario coverage". */
 export const coverageColumns: readonly string[] = ["Scenario", "Definition", "Expected outcome", "Coverage", "Evidence", "Gaps"];
-const legacyFile = "docs/engineering/documentation/legacy-initiatives.json";
-// Pinned to the audited relocation baseline. Editing the inventory alone cannot exempt new work.
-const auditedLegacyDigest = "f2242aec1ea9561ba7c247aa47dfd981ca78b8c2566c11bc1afbe7c02ee83bb5";
 
 const slash = (value: string) => value.split(path.sep).join("/");
 const relative = (context: ValidationContext, file: string) => slash(path.relative(context.root, file));
@@ -1067,7 +1059,7 @@ function checkNavigation(context: ValidationContext) {
   const entries = [
     "AGENTS.md", "CLAUDE.md", "docs/README.md", "docs/features/README.md", "docs/work/README.md",
     "docs/engineering/documentation/README.md", "docs/engineering/documentation/feature-contract.md",
-    "docs/engineering/documentation/templates/README.md", ".agents/skills/migrate-feature-docs/SKILL.md",
+    "docs/engineering/documentation/templates/README.md",
     ".agents/skills/context-handoff/SKILL.md", ".cursor/skills/context-handoff/SKILL.md",
   ];
   for (const entry of entries) {
@@ -1094,7 +1086,7 @@ function checkNavigation(context: ValidationContext) {
   }
 }
 
-/** Read-only validation. Legacy directories are exempt until their entry opts into the contract. */
+/** Read-only validation. Every initiative directory under docs/work must carry the contract. */
 /**
  * `introducedMarkdown` is what the change itself adds, for the new-initiative rule; it defaults to
  * `addedMarkdown`, which keeps feeding the typed-evidence rule.
@@ -1103,21 +1095,6 @@ export function checkDocumentation(root: string, changedMarkdown: readonly strin
   const context = contextFor(root);
   for (const file of addedMarkdown) context.added.add(path.resolve(context.root, file));
   for (const file of introducedMarkdown) context.introduced.add(path.resolve(context.root, file));
-  const baseline = path.join(context.root, legacyFile);
-  let legacy = new Set<string>();
-  if (!existsSync(baseline)) {
-    error(context, baseline, "Missing audited legacy initiative inventory");
-  } else {
-    try {
-      const parsed = legacySchema.safeParse(JSON.parse(readFileSync(baseline, "utf8")));
-      if (!parsed.success) error(context, baseline, `Invalid legacy inventory: ${parsed.error.message}`);
-      else {
-        const digest = createHash("sha256").update([...parsed.data.initiatives].sort().join("\n")).digest("hex");
-        if (digest !== auditedLegacyDigest) error(context, baseline, "Audited legacy inventory changed; new initiatives cannot be exempted from the documentation contract");
-        else legacy = new Set(parsed.data.initiatives);
-      }
-    } catch (problem) { error(context, baseline, `Invalid legacy inventory: ${problem instanceof Error ? problem.message : String(problem)}`); }
-  }
   const work = path.join(context.root, "docs/work");
   checkNavigation(context);
   for (const file of changedMarkdown) {
@@ -1131,7 +1108,7 @@ export function checkDocumentation(root: string, changedMarkdown: readonly strin
     if (!document) continue;
     checkDocumentLinks(context, document);
     addReadingRoute(context, document);
-    // A submitted record that declares a type is checked wherever it lives, including legacy initiatives.
+    // A submitted record that declares a type is checked wherever it lives.
     if (document.metadata.document_type !== undefined) validateTypedDocument(context, document);
   }
   let initiatives = 0;
@@ -1139,14 +1116,6 @@ export function checkDocumentation(root: string, changedMarkdown: readonly strin
   else for (const directory of readdirSync(work, { withFileTypes: true })) {
     if (directory.name === "tracking" || !directory.isDirectory()) continue;
     const absolute = path.join(work, directory.name);
-    const readme = path.join(absolute, "README.md");
-    if (legacy.has(directory.name)) {
-      // Historical frontmatter is outside the contract; only an explicit version adopts it.
-      const raw = existsSync(readme) ? readFileSync(readme, "utf8") : "";
-      const frontmatter = raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]
-        ?? raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
-      if (!frontmatter || !/^contract_version\s*:/m.test(frontmatter)) continue;
-    }
     initiatives++;
     validateInitiative(context, absolute, "check");
   }

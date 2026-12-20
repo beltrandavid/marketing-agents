@@ -23,7 +23,7 @@ Replace the examples below with exact named document/section links, in the order
 
 ## Initiatives
 
-List named initiative entries with exact links, scope, and whether each uses the full/light contract or remains legacy. Do not copy item statuses here. An adopted current reference does not automatically adopt historical initiatives. If several scopes match the request, ask which initiative the user intends.
+List named initiative entries with exact links, scope, and whether each uses the full or light profile. Do not copy item statuses here. An adopted current reference does not automatically adopt historical initiatives. If several scopes match the request, ask which initiative the user intends.
 
 ## Gaps and discrepancies
 

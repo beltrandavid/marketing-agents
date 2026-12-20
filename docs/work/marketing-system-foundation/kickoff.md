@@ -1,0 +1,202 @@
+# Feature Kickoff: Marketing System Foundation
+
+Back to **Initiative Entry** (currently found at [README.md](README.md)). After the requirements, read **Feature Design and Contracts** (currently found at [design.md](design.md)), then **Work Breakdown** (currently found at [work-breakdown.md](work-breakdown.md)).
+
+## Problem and baseline
+
+The owner wants an agency product that markets client businesses end to end with AI agents. Planning so far produced a detailed discovery-only specification for one business (see Historical sources in the entry) and a system-wide agent roster (see the Product Vision). Nothing is built. This repository was created on 2026-12-20 with the documentation system imported from `videofactsai/portfolio-paths`.
+
+Baseline: no code, no data, no tenants. Every behavior below is intended, not observed.
+
+## Users and roles
+
+- **Agency operator** — agency staff who create tenants, run onboarding, approve audience specs, review discovery results, approve outbound messages, and read reports. The only interactive user in this initiative.
+- **Agency admin** — an operator who can also change a tenant's budgets, autonomy levels, and kill switch.
+- **Client business (tenant)** — the business being marketed. Clients do not log in during this initiative; they receive reports by email from the operator.
+- **Contacts** — external organizations and people discovered or writing in. They never use the system; their data and consent are governed by it.
+- **Agents** — Onboarding, Prospect Discovery, Creative Studio, Compliance Reviewer, Conversation, and Analyst. Agents act only through platform services and the Action Gateway.
+
+## Scope
+
+In scope:
+
+- An LLM-first repository: routed documentation, the version 3 contract with slice-based delivery groups, the context-handoff skill, and checks in CI.
+- Platform services: tenancy, shared contracts, entity store with provenance, consent and suppression ledger, event log, cost metering, operator console, Action Gateway, approval inbox with autonomy levels.
+- Agents: Onboarding, Prospect Discovery, Creative Studio (copy), Compliance Reviewer, Conversation (email), thin Analyst.
+- Two tenants from the start, both real: the wedding photography business (referral partners and inbound couples) and the owner's own marketing agency (B2B prospects: businesses that need marketing). A real car dealership follows as the third tenant once the first loop works.
+
+Out of scope here, recorded as deferred work: paid media, lifecycle and retention, presence and reputation, organic search and content, partnerships management, the Strategy and Research agents, funnel and experimentation, and sourcing named consumer lists beyond inbound capture. Also out of scope: SMS and phone, client self-serve login, billing.
+
+Success for the first loop, measured per tenant over its first four weeks of sending: meetings booked from outreach and inbound replies, positive-reply rate by score bucket, zero compliance incidents, and a spam-complaint rate under 0.1%.
+
+## Requirements
+
+### REQ-001: Data is isolated by tenant
+
+- **Actor and trigger:** any service or agent reading or writing tenant data.
+- **Preconditions:** the caller acts for exactly one tenant.
+- **Expected behavior:** every tenant-owned record carries `tenant_id`; reads and writes are scoped to the caller's tenant in the data-access layer.
+- **Failure behavior:** a request without a tenant, or for another tenant's record, is refused and logged; no data is returned or changed.
+- **Acceptance:** automated tests show cross-tenant reads and writes fail for every repository function.
+
+### REQ-002: Shared contracts are versioned, validated data
+
+- **Actor and trigger:** operators and agents creating or editing a BusinessProfile, BrandVoice, AudienceSpec, Offer, or Campaign.
+- **Preconditions:** a tenant exists.
+- **Expected behavior:** each object has a typed schema, a version, JSON import and export, and validation of every reference at save time. AudienceSpec supports organization, person, household, and partner kinds.
+- **Failure behavior:** invalid input is rejected with field-level errors; the stored version is unchanged.
+- **Acceptance:** schemas round-trip through export and import unchanged; invalid references are rejected.
+
+### REQ-003: Entities keep provenance and resolve identity
+
+- **Actor and trigger:** Discovery or inbound capture writing organizations, people, contact points, and leads.
+- **Expected behavior:** every externally sourced field stores source URL, retrieval time, and snapshot hash; model-derived fields store sources, confidence, and extractor version. Organizations merge deterministically on normalized domain or registry ID; uncertain matches go to a review queue. A ContactPoint records how it was obtained and its permitted use.
+- **Failure behavior:** a write without provenance is rejected. A merge never discards a source.
+- **Acceptance:** duplicate organizations from two sources produce one record with both sources; an ambiguous match lands in review.
+
+### REQ-004: Consent and suppression gate every contact
+
+- **Actor and trigger:** the gateway before any send; Discovery before spending enrichment credits.
+- **Expected behavior:** an append-only ledger records consent basis, purpose, channel, jurisdiction, evidence, expiry, and revocation per contact point. A deterministic `canContact(contactPoint, channel, purpose, at)` decides. Opt-outs, bounces, complaints, and existing customers are suppressed.
+- **Failure behavior:** missing or expired consent means no contact; there is no override path for agents.
+- **Acceptance:** tests cover each basis, revocation, expiry, and suppression, and show the ledger has no update or delete path.
+
+### REQ-005: Every action and outcome is an event
+
+- **Actor and trigger:** services and agents performing work.
+- **Expected behavior:** an append-only event log records actions, touches, gateway decisions, conversions, and spend with tenant, actor, campaign, and timestamps.
+- **Failure behavior:** a failed event write fails the action it records.
+- **Acceptance:** each gateway decision and each discovery run produces the expected events.
+
+### REQ-006: Operators manage tenants in a console
+
+- **Actor and trigger:** an authenticated operator.
+- **Expected behavior:** create a tenant, edit and approve its contracts, start and watch discovery and onboarding runs, review queues, and see costs. Only authenticated operators can reach the console.
+- **Failure behavior:** unauthenticated requests are refused; validation errors are shown next to fields.
+- **Acceptance:** an operator completes create-tenant through approve-audience-spec without database access.
+
+### REQ-007: Onboarding drafts a Business Profile for review
+
+- **Actor and trigger:** an operator starts onboarding with intake answers and a website URL.
+- **Expected behavior:** the Onboarding agent crawls the site within limits and drafts a BusinessProfile, BrandVoice, conversion definitions, and one or more AudienceSpecs, each field citing its source. The operator edits and approves.
+- **Failure behavior:** unreachable sites or thin evidence leave fields unknown rather than invented.
+- **Acceptance:** for the two first tenants, drafts need only operator edits, and every non-empty field cites a source.
+
+### REQ-008: Discovery finds, researches, and scores prospects for any tenant
+
+- **Actor and trigger:** an operator runs discovery for an approved AudienceSpec.
+- **Expected behavior:** source adapters with declared lawful use and terms find candidates; identity resolves before paid enrichment; a bounded research loop fills fields with cited evidence; a versioned, deterministic scorer ranks them with feature breakdowns and a separate research-confidence score. Works for wedding referral partners and tech-startup prospects with configuration only.
+- **Failure behavior:** budget caps stop the run cleanly with partial results; unsupported claims stay unknown; failed sources are reported, not hidden.
+- **Acceptance:** each tenant gets a ranked list whose every claim links evidence, within its budget, with no tenant-specific code.
+
+### REQ-009: Operators review evidence and export approved prospects
+
+- **Actor and trigger:** an operator reviewing a discovery run.
+- **Expected behavior:** per prospect, the console answers why it fits, what evidence supports it and when it was observed, what relationship to propose, which route to use and how it was obtained, and the next action. Operators approve, reject, or annotate; approved prospects export as CSV and JSON.
+- **Failure behavior:** export excludes unapproved and suppressed prospects.
+- **Acceptance:** an operator can review a prospect's five answers in under two minutes from the evidence shown.
+
+### REQ-010: The Action Gateway is the only path to external effects
+
+- **Actor and trigger:** any agent requesting a send, publish, spend, or site change.
+- **Expected behavior:** the gateway checks consent, budget, policy, approval state, rate limits, send windows, and idempotency, then executes through the channel adapter or refuses with a reason. It supports dry-run and a per-tenant and global kill switch. Agents hold no channel credentials.
+- **Failure behavior:** any failed check refuses the action and records why; retries never duplicate an executed action.
+- **Acceptance:** tests show each check refusing, idempotent retry, dry-run, and kill switch.
+
+### REQ-011: Approvals and autonomy levels govern actions
+
+- **Actor and trigger:** an action request whose autonomy level needs a person.
+- **Expected behavior:** the approval inbox shows the action, its rationale, evidence, and a diff; operators approve, edit-and-approve, reject, or batch-approve. Autonomy is set per tenant and action type, defaults as in the Product Vision, and drops back automatically on a complaint, bounce spike, compliance flag, or override.
+- **Failure behavior:** an action never runs before its required approval.
+- **Acceptance:** default levels match the Product Vision table, and an automatic downgrade takes effect on the next request.
+
+### REQ-012: The Conversation agent runs one-to-one email
+
+- **Actor and trigger:** an approved campaign targeting prospects, or an inbound inquiry.
+- **Expected behavior:** writes first-touch and follow-up emails to partners or prospects and fast replies to inbound inquiries, qualifies, proposes a meeting, and hands off to the operator with a context packet. It is the only agent that messages a contact with no recorded conversion and no nurture opt-in, and it sends only through the gateway from a verified outreach domain. Every tenant gets its own outreach domains, separate from its main domain: the platform registers them, sets SPF, DKIM, and DMARC, warms each mailbox before first send, and caps daily sends per mailbox, so one tenant's reputation never affects another's or its main domain.
+- **Failure behavior:** a second sequence to the same contact is refused; replies stop a sequence.
+- **Acceptance:** for each first tenant, messages send through approval, replies are threaded, and handoffs reach the operator.
+
+### REQ-013: Outbound copy is grounded and reviewed
+
+- **Actor and trigger:** Creative Studio drafting copy; the Compliance Reviewer before any send.
+- **Expected behavior:** copy uses only cited findings, approved claims, and Brand Voice; each draft records its lineage. The reviewer returns pass, fix, or escalate, checking claims against evidence, banned claims, jurisdiction rules, PII, and tone.
+- **Failure behavior:** a draft without a passing verdict cannot be sent.
+- **Acceptance:** a seeded set of drafts with invented facts and banned claims is caught by the reviewer.
+
+### REQ-014: Results are measured and reported weekly
+
+- **Actor and trigger:** weekly per tenant, or on demand by an operator.
+- **Expected behavior:** campaign links carry UTMs; inbound forms create contacts with consent records; the Analyst reports sends, deliveries, replies, positive replies, meetings, cost per meeting, and conversion by score bucket, with every number produced by a query.
+- **Failure behavior:** missing data is shown as missing, never estimated.
+- **Acceptance:** report numbers match direct queries on the same data.
+
+### REQ-015: Costs are metered and capped
+
+- **Actor and trigger:** any model call, data-vendor call, or send.
+- **Expected behavior:** costs are recorded per tenant, agent, and run; caps stop work cleanly; circuit breakers trip on repeated failures.
+- **Failure behavior:** exceeding a cap halts new work for that scope and alerts the operator.
+- **Acceptance:** a run that would exceed its cap stops at the cap with partial results saved.
+
+### REQ-016: The repository is LLM-first
+
+- **Actor and trigger:** any agent or person starting work in the repository.
+- **Expected behavior:** AGENTS.md and CLAUDE.md route through the Documentation Guide; the version 3 contract with slice-based delivery groups, templates, and the context-handoff skill are present; `docs:check`, lint, typecheck, and tests run in CI.
+- **Failure behavior:** CI fails on contract violations.
+- **Acceptance:** `npm run docs:check` passes on this plan, and CI runs all four checks on pull requests.
+
+### REQ-017: Paid media (deferred)
+
+Paid Media agent with platform audiences from consumer and organization specs, budget caps, and approval on launch. Deferred to a later initiative; mapped to WI-13.
+
+### REQ-018: Lifecycle and retention (deferred)
+
+Lifecycle agent for post-conversion flows, nurture, referral and review asks. Deferred; mapped to WI-14.
+
+### REQ-019: Presence, listings, and reputation (deferred)
+
+Listings, review requests and replies, mention monitoring. Deferred; mapped to WI-15.
+
+### REQ-020: Organic search and content (deferred)
+
+Keyword strategy, briefs, audits, publishing. Deferred; mapped to WI-16.
+
+### REQ-021: Partnerships management (deferred)
+
+Partner onboarding, referral links, attribution, payouts. Deferred; mapped to WI-17.
+
+### REQ-022: Strategy and Research agents (deferred)
+
+Automated positioning, offers, channel mix, and cited market research. Deferred until outcome data exists; mapped to WI-18.
+
+### REQ-023: Funnel and experimentation (deferred)
+
+Landing pages, forms, and experiment framework. Deferred; mapped to WI-19.
+
+### REQ-024: Named consumer lists from lawful sources (deferred)
+
+Consumer AudienceSpecs producing named contacts from consented marketplaces, public requests answered on-platform, and postal data, beyond inbound capture. Deferred; mapped to WI-20.
+
+## Constraints and risks
+
+- **Legal and platform rules:** commercial email rules (CAN-SPAM, California Business and Professions Code 17529.4 on harvested addresses, CASL, GDPR where recipients are covered) and mailbox-provider sender requirements. These were drafted from model knowledge and must be verified before WI-09 and WI-11 rely on them.
+- **Deliverability:** outreach sends from separate verified domains with volume ramps; the client's main domain is never used for cold outreach.
+- **Privacy:** contact data stays tenant-scoped; no consumer data is bought; personal data stays out of logs and evidence.
+- **Cost:** model and data-vendor spend is capped per tenant and run. Data-vendor spend starts at a hard cap of $100 a month across all tenants.
+- **Security:** secrets server-side only; fetched content and inbound email are data, never instructions; agents have narrow tools.
+- **Accessibility:** the operator console meets keyboard and contrast basics; mobile layout is not required for an internal console.
+- **Rollout:** local-first until each slice deploys to the decided hosts: Vercel for the console, Railway for the worker, and Neon for Postgres.
+
+## Open decisions
+
+None. Decided on 2026-12-20 (see the design's Decisions):
+
+- **Hosts:** console on Vercel, worker on Railway, Postgres 17 with PostGIS on Neon. DBOS uses Neon's direct connection; Vercel uses the pooled one.
+- **Outreach sending stack:** every tenant gets separate outreach domains registered and configured through the Cloudflare Registrar and DNS APIs, low-cost SMTP or Google mailboxes on them, and Instantly for warmup and sending. Forward Email stays on main domains only, because its terms require opted-in recipients. The first pass sends for focusonyouphotography.com.
+
+## Changes to requirements
+
+- 2026-12-20: initial version, written from the agreed agent roster, the owner's answers (agency product starting with the wedding business; service businesses and tech startups; both ad audiences and named consumer lists; recommended autonomy defaults), and the request for a new LLM-first repository with fewer, larger pull requests. 
+- 2026-12-20: second tenant is the owner's own marketing agency, with a car dealership third; console hosting is Vercel; first-pass sending is for focusonyouphotography.com.
+- 2026-12-20: data-vendor cap set at $100 a month; REQ-012 now requires separate, warmed outreach domains for every tenant.
+- 2026-12-20: hosts and outreach sending stack approved by the owner.

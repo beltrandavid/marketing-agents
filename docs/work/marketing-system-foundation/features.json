@@ -1,0 +1,1048 @@
+{
+  "schemaVersion": 1,
+  "initiative": "marketing-system-foundation",
+  "contractVersion": 3,
+  "groups": [
+    {
+      "id": "PG-01",
+      "title": "LLM-first repository bootstrap",
+      "repository": "videofactsai/marketing-agents",
+      "step": 1,
+      "tier": "mvp",
+      "depends_on": [],
+      "members": [
+        "WI-01",
+        "WI-02"
+      ],
+      "pullRequest": null
+    },
+    {
+      "id": "PG-02",
+      "title": "Core platform services",
+      "repository": "videofactsai/marketing-agents",
+      "step": 2,
+      "tier": "mvp",
+      "depends_on": [
+        "PG-01"
+      ],
+      "members": [
+        "WI-03",
+        "WI-04",
+        "WI-05"
+      ],
+      "pullRequest": null
+    },
+    {
+      "id": "PG-03",
+      "title": "Prospect discovery end to end",
+      "repository": "videofactsai/marketing-agents",
+      "step": 3,
+      "tier": "mvp",
+      "depends_on": [
+        "PG-02"
+      ],
+      "members": [
+        "WI-06",
+        "WI-07"
+      ],
+      "pullRequest": null
+    },
+    {
+      "id": "PG-04",
+      "title": "Onboarding, gateway, and approvals",
+      "repository": "videofactsai/marketing-agents",
+      "step": 3,
+      "tier": "mvp",
+      "depends_on": [
+        "PG-02"
+      ],
+      "members": [
+        "WI-08",
+        "WI-09"
+      ],
+      "pullRequest": null
+    },
+    {
+      "id": "PG-05",
+      "title": "Outreach and inbound response",
+      "repository": "videofactsai/marketing-agents",
+      "step": 4,
+      "tier": "mvp",
+      "depends_on": [
+        "PG-03",
+        "PG-04"
+      ],
+      "members": [
+        "WI-10",
+        "WI-11"
+      ],
+      "pullRequest": null
+    },
+    {
+      "id": "PG-06",
+      "title": "Measurement and weekly report",
+      "repository": "videofactsai/marketing-agents",
+      "step": 5,
+      "tier": "mvp",
+      "depends_on": [
+        "PG-05"
+      ],
+      "members": [
+        "WI-12"
+      ],
+      "pullRequest": null
+    }
+  ],
+  "items": [
+    {
+      "id": "WI-01",
+      "title": "Repository routes agents through the documentation contract",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-01-llm-first-repository.md",
+      "tier": "mvp",
+      "status": "in-progress",
+      "delivery_group": "PG-01",
+      "depends_on": [],
+      "requirements": [
+        "REQ-016"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-01-T01",
+          "kind": "static",
+          "requirements": [
+            "REQ-016"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "date": "2026-12-20"
+          }
+        },
+        {
+          "id": "WI-01-T02",
+          "kind": "unit",
+          "requirements": [
+            "REQ-016"
+          ],
+          "path": "scripts/docs-contract.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-01-T02"
+          },
+          "command": null,
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "date": "2026-12-20"
+          }
+        }
+      ],
+      "passes": true,
+      "complete": true
+    },
+    {
+      "id": "WI-02",
+      "title": "Workspace builds, lints, and tests in CI",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-02-workspace-scaffold.md",
+      "tier": "mvp",
+      "status": "in-progress",
+      "delivery_group": "PG-01",
+      "depends_on": [],
+      "requirements": [
+        "REQ-016"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-02-T01",
+          "kind": "unit",
+          "requirements": [
+            "REQ-016"
+          ],
+          "path": "packages/core/src/config.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-02-T01"
+          },
+          "command": null,
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "date": "2026-12-20"
+          }
+        },
+        {
+          "id": "WI-02-T02",
+          "kind": "unit",
+          "requirements": [
+            "REQ-016"
+          ],
+          "path": "packages/core/src/config.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-02-T02"
+          },
+          "command": null,
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "date": "2026-12-20"
+          }
+        },
+        {
+          "id": "WI-02-T03",
+          "kind": "static",
+          "requirements": [
+            "REQ-016"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
+            "date": "2026-12-20"
+          }
+        },
+        {
+          "id": "WI-02-T04",
+          "kind": "unit",
+          "requirements": [
+            "REQ-016"
+          ],
+          "path": "packages/core/src/env-files.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-02-T04"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-02-T05",
+          "kind": "unit",
+          "requirements": [
+            "REQ-016"
+          ],
+          "path": "packages/core/src/env-files.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-02-T05"
+          },
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-03",
+      "title": "Tenants, shared contracts, and the entity store exist with provenance",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-03-tenancy-contracts-entities.md",
+      "tier": "mvp",
+      "status": "planned",
+      "delivery_group": "PG-02",
+      "depends_on": [
+        "WI-02"
+      ],
+      "requirements": [
+        "REQ-001",
+        "REQ-002",
+        "REQ-003"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-03-T01",
+          "kind": "integration",
+          "requirements": [
+            "REQ-001",
+            "REQ-002",
+            "REQ-003"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-03-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-03-T02",
+          "kind": "unit",
+          "requirements": [
+            "REQ-001",
+            "REQ-002",
+            "REQ-003"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-03-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-03-T03",
+          "kind": "integration",
+          "requirements": [
+            "REQ-001",
+            "REQ-002",
+            "REQ-003"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-03-T03"
+          },
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-04",
+      "title": "Consent ledger, event log, durable workflows, and cost caps work",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-04-consent-events-costs.md",
+      "tier": "mvp",
+      "status": "planned",
+      "delivery_group": "PG-02",
+      "depends_on": [
+        "WI-03"
+      ],
+      "requirements": [
+        "REQ-004",
+        "REQ-005",
+        "REQ-015"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-04-T01",
+          "kind": "unit",
+          "requirements": [
+            "REQ-004",
+            "REQ-005",
+            "REQ-015"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-04-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-04-T02",
+          "kind": "integration",
+          "requirements": [
+            "REQ-004",
+            "REQ-005",
+            "REQ-015"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-04-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-04-T03",
+          "kind": "integration",
+          "requirements": [
+            "REQ-004",
+            "REQ-005",
+            "REQ-015"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-04-T03"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-04-T04",
+          "kind": "integration",
+          "requirements": [
+            "REQ-004",
+            "REQ-005",
+            "REQ-015"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-04-T04"
+          },
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-05",
+      "title": "Operators sign in and manage tenants in the console",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-05-operator-console.md",
+      "tier": "mvp",
+      "status": "planned",
+      "delivery_group": "PG-02",
+      "depends_on": [
+        "WI-03"
+      ],
+      "requirements": [
+        "REQ-006"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-05-T01",
+          "kind": "integration",
+          "requirements": [
+            "REQ-006"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-05-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-05-T02",
+          "kind": "manual",
+          "requirements": [
+            "REQ-006"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-06",
+      "title": "Discovery finds and researches candidates with cited evidence",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-06-discovery-pipeline.md",
+      "tier": "mvp",
+      "status": "planned",
+      "delivery_group": "PG-03",
+      "depends_on": [
+        "WI-04"
+      ],
+      "requirements": [
+        "REQ-008"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-06-T01",
+          "kind": "integration",
+          "requirements": [
+            "REQ-008"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-06-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-06-T02",
+          "kind": "integration",
+          "requirements": [
+            "REQ-008"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-06-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-06-T03",
+          "kind": "integration",
+          "requirements": [
+            "REQ-008"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-06-T03"
+          },
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-07",
+      "title": "Prospects are scored, reviewed, and exported for two tenants",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-07-scoring-review-export.md",
+      "tier": "mvp",
+      "status": "planned",
+      "delivery_group": "PG-03",
+      "depends_on": [
+        "WI-06",
+        "WI-05"
+      ],
+      "requirements": [
+        "REQ-008",
+        "REQ-009"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-07-T01",
+          "kind": "unit",
+          "requirements": [
+            "REQ-008",
+            "REQ-009"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-07-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-07-T02",
+          "kind": "integration",
+          "requirements": [
+            "REQ-008",
+            "REQ-009"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-07-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-07-T03",
+          "kind": "manual",
+          "requirements": [
+            "REQ-008",
+            "REQ-009"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-08",
+      "title": "Onboarding drafts a cited Business Profile for approval",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-08-onboarding-agent.md",
+      "tier": "mvp",
+      "status": "planned",
+      "delivery_group": "PG-04",
+      "depends_on": [
+        "WI-05",
+        "WI-04"
+      ],
+      "requirements": [
+        "REQ-007"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-08-T01",
+          "kind": "integration",
+          "requirements": [
+            "REQ-007"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-08-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-08-T02",
+          "kind": "manual",
+          "requirements": [
+            "REQ-007"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-09",
+      "title": "Action Gateway and approval inbox gate every external action",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-09-gateway-approvals.md",
+      "tier": "mvp",
+      "status": "planned",
+      "delivery_group": "PG-04",
+      "depends_on": [
+        "WI-04",
+        "WI-05"
+      ],
+      "requirements": [
+        "REQ-010",
+        "REQ-011"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-09-T01",
+          "kind": "integration",
+          "requirements": [
+            "REQ-010",
+            "REQ-011"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-09-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-09-T02",
+          "kind": "integration",
+          "requirements": [
+            "REQ-010",
+            "REQ-011"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-09-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-09-T03",
+          "kind": "integration",
+          "requirements": [
+            "REQ-010",
+            "REQ-011"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-09-T03"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-09-T04",
+          "kind": "integration",
+          "requirements": [
+            "REQ-010"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-09-T04"
+          },
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-10",
+      "title": "Outbound copy is grounded and passes compliance review",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-10-creative-compliance.md",
+      "tier": "mvp",
+      "status": "planned",
+      "delivery_group": "PG-05",
+      "depends_on": [
+        "WI-07",
+        "WI-09"
+      ],
+      "requirements": [
+        "REQ-013"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-10-T01",
+          "kind": "integration",
+          "requirements": [
+            "REQ-013"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-10-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-10-T02",
+          "kind": "unit",
+          "requirements": [
+            "REQ-013"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-10-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-11",
+      "title": "Conversation agent sends outreach and answers inquiries by email",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-11-conversation-agent.md",
+      "tier": "mvp",
+      "status": "planned",
+      "delivery_group": "PG-05",
+      "depends_on": [
+        "WI-10"
+      ],
+      "requirements": [
+        "REQ-012"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-11-T01",
+          "kind": "integration",
+          "requirements": [
+            "REQ-012"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-11-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-11-T02",
+          "kind": "integration",
+          "requirements": [
+            "REQ-012"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-11-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-11-T03",
+          "kind": "manual",
+          "requirements": [
+            "REQ-012"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-12",
+      "title": "Weekly report shows outcomes by score from queries",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-12-measurement-report.md",
+      "tier": "mvp",
+      "status": "planned",
+      "delivery_group": "PG-06",
+      "depends_on": [
+        "WI-11"
+      ],
+      "requirements": [
+        "REQ-014"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-12-T01",
+          "kind": "integration",
+          "requirements": [
+            "REQ-014"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-12-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-12-T02",
+          "kind": "integration",
+          "requirements": [
+            "REQ-014"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-12-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-13",
+      "title": "Paid Media agent runs capped ad campaigns",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-13-paid-media.md",
+      "tier": "future",
+      "status": "deferred",
+      "delivery_group": null,
+      "depends_on": [],
+      "requirements": [
+        "REQ-017"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-13-T01",
+          "kind": "manual",
+          "requirements": [
+            "REQ-017"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-14",
+      "title": "Lifecycle agent runs post-conversion and nurture flows",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-14-lifecycle.md",
+      "tier": "future",
+      "status": "deferred",
+      "delivery_group": null,
+      "depends_on": [],
+      "requirements": [
+        "REQ-018"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-14-T01",
+          "kind": "manual",
+          "requirements": [
+            "REQ-018"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-15",
+      "title": "Presence agent manages listings and reviews",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-15-presence-reputation.md",
+      "tier": "future",
+      "status": "deferred",
+      "delivery_group": null,
+      "depends_on": [],
+      "requirements": [
+        "REQ-019"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-15-T01",
+          "kind": "manual",
+          "requirements": [
+            "REQ-019"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-16",
+      "title": "Organic search agent plans and publishes content",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-16-organic-search.md",
+      "tier": "future",
+      "status": "deferred",
+      "delivery_group": null,
+      "depends_on": [],
+      "requirements": [
+        "REQ-020"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-16-T01",
+          "kind": "manual",
+          "requirements": [
+            "REQ-020"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-17",
+      "title": "Partnerships are managed with attribution and payouts",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-17-partnerships.md",
+      "tier": "future",
+      "status": "deferred",
+      "delivery_group": null,
+      "depends_on": [],
+      "requirements": [
+        "REQ-021"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-17-T01",
+          "kind": "manual",
+          "requirements": [
+            "REQ-021"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-18",
+      "title": "Strategy and Research agents plan from outcome data",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-18-strategy-research.md",
+      "tier": "future",
+      "status": "deferred",
+      "delivery_group": null,
+      "depends_on": [],
+      "requirements": [
+        "REQ-022"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-18-T01",
+          "kind": "manual",
+          "requirements": [
+            "REQ-022"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-19",
+      "title": "Funnel agent builds pages and runs experiments",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-19-funnel-experiments.md",
+      "tier": "future",
+      "status": "deferred",
+      "delivery_group": null,
+      "depends_on": [],
+      "requirements": [
+        "REQ-023"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-19-T01",
+          "kind": "manual",
+          "requirements": [
+            "REQ-023"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-20",
+      "title": "Consumer specs produce named lists from lawful sources",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-20-consumer-lists.md",
+      "tier": "future",
+      "status": "deferred",
+      "delivery_group": null,
+      "depends_on": [],
+      "requirements": [
+        "REQ-024"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-20-T01",
+          "kind": "manual",
+          "requirements": [
+            "REQ-024"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    }
+  ]
+}
