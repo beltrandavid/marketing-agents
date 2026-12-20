@@ -23,7 +23,21 @@ tests:
 - id: WI-05-T02
   requirements: *id001
   kind: manual
-evidence: []
+evidence:
+  - scenarios: [WI-05-T01]
+    revision: "a476ba1b70b7988228b93182fd1e7c54571afbd3"
+    date: "2026-12-20"
+    environment: "Local container, Node 22.23.5, Docker postgis/postgis:17-3.5"
+    result: pass
+    source: "npx vitest run -t 'msf WI-0[345]'"
+    limitations: "Local run against the route handlers and proxy function, with Better Auth 1.7.31; CI has not run yet."
+  - scenarios: [WI-05-T02]
+    revision: "a476ba1b70b7988228b93182fd1e7c54571afbd3"
+    date: "2026-12-20"
+    environment: "Local container, next build and next start, Chromium headless, Docker postgis/postgis:17-3.5"
+    result: pass
+    source: "Playwright-driven walkthrough of next start: sign in, create tenant, create business profile and offer, create an audience spec with validation errors shown under fields, fix, save, approve, export"
+    limitations: "Driven by a script in a headless browser rather than a person; the owner has not walked through it yet. Not deployed."
 ---
 
 # WI-05: Operators sign in and manage tenants in the console

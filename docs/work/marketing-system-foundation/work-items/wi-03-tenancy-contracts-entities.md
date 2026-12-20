@@ -40,7 +40,14 @@ tests:
   selector:
     runner: vitest
     name: msf WI-03-T03
-evidence: []
+evidence:
+  - scenarios: [WI-03-T01, WI-03-T02, WI-03-T03]
+    revision: "a476ba1b70b7988228b93182fd1e7c54571afbd3"
+    date: "2026-12-20"
+    environment: "Local container, Node 22.23.5, Docker postgis/postgis:17-3.5"
+    result: pass
+    source: "npx vitest run -t 'msf WI-0[345]'"
+    limitations: "Local run on a freshly migrated test database; CI has not run yet."
 ---
 
 # WI-03: Tenants, shared contracts, and the entity store exist with provenance

@@ -47,7 +47,14 @@ tests:
   selector:
     runner: vitest
     name: msf WI-04-T04
-evidence: []
+evidence:
+  - scenarios: [WI-04-T01, WI-04-T02, WI-04-T03, WI-04-T04]
+    revision: "a476ba1b70b7988228b93182fd1e7c54571afbd3"
+    date: "2026-12-20"
+    environment: "Local container, Node 22.23.5, Docker postgis/postgis:17-3.5"
+    result: pass
+    source: "npx vitest run -t 'msf WI-0[345]'"
+    limitations: "Local run with DBOS 5.9.0 on a freshly migrated test database; CI has not run yet."
 ---
 
 # WI-04: Consent ledger, event log, durable workflows, and cost caps work

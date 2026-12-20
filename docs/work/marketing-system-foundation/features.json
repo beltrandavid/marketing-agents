@@ -276,7 +276,11 @@
             "name": "msf WI-03-T01"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "a476ba1b70b7988228b93182fd1e7c54571afbd3",
+            "date": "2026-12-20"
+          }
         },
         {
           "id": "WI-03-T02",
@@ -292,7 +296,11 @@
             "name": "msf WI-03-T02"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "a476ba1b70b7988228b93182fd1e7c54571afbd3",
+            "date": "2026-12-20"
+          }
         },
         {
           "id": "WI-03-T03",
@@ -308,11 +316,15 @@
             "name": "msf WI-03-T03"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "a476ba1b70b7988228b93182fd1e7c54571afbd3",
+            "date": "2026-12-20"
+          }
         }
       ],
-      "passes": false,
-      "complete": false
+      "passes": true,
+      "complete": true
     },
     {
       "id": "WI-04",
@@ -344,7 +356,11 @@
             "name": "msf WI-04-T01"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "a476ba1b70b7988228b93182fd1e7c54571afbd3",
+            "date": "2026-12-20"
+          }
         },
         {
           "id": "WI-04-T02",
@@ -360,7 +376,11 @@
             "name": "msf WI-04-T02"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "a476ba1b70b7988228b93182fd1e7c54571afbd3",
+            "date": "2026-12-20"
+          }
         },
         {
           "id": "WI-04-T03",
@@ -376,7 +396,11 @@
             "name": "msf WI-04-T03"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "a476ba1b70b7988228b93182fd1e7c54571afbd3",
+            "date": "2026-12-20"
+          }
         },
         {
           "id": "WI-04-T04",
@@ -392,11 +416,15 @@
             "name": "msf WI-04-T04"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "a476ba1b70b7988228b93182fd1e7c54571afbd3",
+            "date": "2026-12-20"
+          }
         }
       ],
-      "passes": false,
-      "complete": false
+      "passes": true,
+      "complete": true
     },
     {
       "id": "WI-05",
@@ -424,7 +452,11 @@
             "name": "msf WI-05-T01"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "a476ba1b70b7988228b93182fd1e7c54571afbd3",
+            "date": "2026-12-20"
+          }
         },
         {
           "id": "WI-05-T02",
@@ -435,11 +467,15 @@
           "path": null,
           "selector": null,
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "a476ba1b70b7988228b93182fd1e7c54571afbd3",
+            "date": "2026-12-20"
+          }
         }
       ],
-      "passes": false,
-      "complete": false
+      "passes": true,
+      "complete": true
     },
     {
       "id": "WI-06",
