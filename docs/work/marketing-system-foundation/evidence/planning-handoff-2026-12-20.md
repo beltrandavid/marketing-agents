@@ -41,7 +41,7 @@ Merge order from the generated breakdown: PG-01, then PG-02, then PG-03 and PG-0
 
 Open decisions, from the kickoff:
 
-- Second tenant, real or fictional — blocks WI-07's second-tenant acceptance.
+- Second tenant: decided later the same day, the owner's marketing agency (car dealership third).
 - Data-vendor budget — blocks paid sources in WI-06.
 - Hosting — blocks deployment, not local work.
 - Sending provider and outreach domains — blocks WI-09's email adapter and WI-11 live sending.

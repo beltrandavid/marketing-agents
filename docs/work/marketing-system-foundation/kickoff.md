@@ -23,7 +23,7 @@ In scope:
 - An LLM-first repository: routed documentation, the version 3 contract with slice-based delivery groups, the context-handoff skill, and checks in CI.
 - Platform services: tenancy, shared contracts, entity store with provenance, consent and suppression ledger, event log, cost metering, operator console, Action Gateway, approval inbox with autonomy levels.
 - Agents: Onboarding, Prospect Discovery, Creative Studio (copy), Compliance Reviewer, Conversation (email), thin Analyst.
-- Two tenants from the start: the wedding photography business (referral partners and inbound couples) and one tech startup (B2B prospects).
+- Two tenants from the start, both real: the wedding photography business (referral partners and inbound couples) and the owner's own marketing agency (B2B prospects: businesses that need marketing). A real car dealership follows as the third tenant once the first loop works.
 
 Out of scope here, recorded as deferred work: paid media, lifecycle and retention, presence and reputation, organic search and content, partnerships management, the Strategy and Research agents, funnel and experimentation, and sourcing named consumer lists beyond inbound capture. Also out of scope: SMS and phone, client self-serve login, billing.
 
@@ -189,11 +189,11 @@ Consumer AudienceSpecs producing named contacts from consented marketplaces, pub
 
 ## Open decisions
 
-- **Second tenant:** a real tech startup or a realistic fictional one. Blocks WI-07 acceptance on the second tenant.
-- **Data-vendor budget:** which paid search, places, and enrichment APIs are allowed and at what monthly cap. Blocks WI-06 source selection beyond free sources.
-- **Hosting:** local only, or a cloud host for the console, worker, and database. Blocks deployment work in PG-02 onward, not local development.
-- **Sending provider and outreach domains:** which email provider and domains the gateway uses. Blocks WI-09's email adapter and WI-11.
+- **Data-vendor budget:** which paid search, places, and enrichment APIs are allowed and at what monthly cap. Proposed: about $50 to $100 a month with a hard cap, awaiting the owner. Blocks WI-06 source selection beyond free sources.
+- **Worker and database hosts:** the console is on Vercel (decided). Proposed: the long-running worker on an always-on host such as Railway or Fly, and Postgres with PostGIS on Neon. Awaiting the owner. Blocks deployment work, not local development.
+- **Sending provider and outreach domain:** the first pass sends for focusonyouphotography.com (decided). Proposed: send cold outreach from a separate lookalike domain to protect the main domain's reputation. The email provider is still open. Blocks WI-09's email adapter and WI-11 live sending.
 
 ## Changes to requirements
 
-- 2026-12-20: initial version, written from the agreed agent roster, the owner's answers (agency product starting with the wedding business; service businesses and tech startups; both ad audiences and named consumer lists; recommended autonomy defaults), and the request for a new LLM-first repository with fewer, larger pull requests. No later changes.
+- 2026-12-20: initial version, written from the agreed agent roster, the owner's answers (agency product starting with the wedding business; service businesses and tech startups; both ad audiences and named consumer lists; recommended autonomy defaults), and the request for a new LLM-first repository with fewer, larger pull requests. 
+- 2026-12-20: second tenant is the owner's own marketing agency, with a car dealership third; console hosting is Vercel; first-pass sending is for focusonyouphotography.com.

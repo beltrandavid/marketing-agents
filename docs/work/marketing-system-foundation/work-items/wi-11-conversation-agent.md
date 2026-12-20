@@ -77,7 +77,7 @@ Replies stop sequences. Threads link to the event log.
 
 ### WI-11-T03: Both first tenants send and hand off
 
-- **Preconditions/input:** Both first tenants (wedding partners and tech-startup prospects), each with approved recipients and a test inbox.
+- **Preconditions/input:** Both first tenants (wedding partners and agency prospects), each with approved recipients and a test inbox.
 - **Action:** For each tenant, run a small approved batch and reply from the test inbox.
 - **Expected result:** For each tenant, messages arrive threaded and the handoff reaches the operator.
 - **Implementation/location:** Manual run by the owner.

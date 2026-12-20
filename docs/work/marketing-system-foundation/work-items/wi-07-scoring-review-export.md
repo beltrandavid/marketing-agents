@@ -40,7 +40,7 @@ evidence: []
 
 ## Current state
 
-- **Blockers:** Partial. Second-tenant acceptance (WI-07-T03) waits on the second-tenant decision; the scorer, review screen, and export can proceed.
+- **Blockers:** None. The second tenant is the owner's marketing agency.
 - **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
 - **Required reading:** Read the ordered metadata links before implementing.
 
@@ -82,7 +82,7 @@ Rubrics come from the AudienceSpec. Score and confidence are separate numbers.
 
 ### WI-07-T03: Both tenants get useful ranked lists
 
-- **Preconditions/input:** Approved specs for the wedding and tech-startup tenants.
+- **Preconditions/input:** Approved specs for the wedding and agency tenants.
 - **Action:** Run discovery and review the top ten for each.
 - **Expected result:** Each prospect's five questions are answerable from shown evidence within two minutes.
 - **Implementation/location:** Manual review by the owner.

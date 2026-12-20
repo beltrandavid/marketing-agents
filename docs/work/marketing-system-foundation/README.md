@@ -50,7 +50,7 @@ delivery_groups:
 
 ## Goal
 
-Build the first working loop of the multi-agent marketing system described in the **Product Vision** (currently found at [docs/features/product-vision/README.md](../../features/product-vision/README.md)): an operator onboards a client, Discovery finds and evidences prospects or referral partners, the Conversation agent contacts them and answers inbound inquiries through a gated send path, and a weekly report shows which scores turned into meetings. The first tenants are the owner's wedding photography business and one tech startup. The other agents in the roster are recorded as deferred work.
+Build the first working loop of the multi-agent marketing system described in the **Product Vision** (currently found at [docs/features/product-vision/README.md](../../features/product-vision/README.md)): an operator onboards a client, Discovery finds and evidences prospects or referral partners, the Conversation agent contacts them and answers inbound inquiries through a gated send path, and a weekly report shows which scores turned into meetings. The first tenants are the owner's wedding photography business and the owner's own marketing agency, with a car dealership third. The other agents in the roster are recorded as deferred work.
 
 ## Source authority
 
