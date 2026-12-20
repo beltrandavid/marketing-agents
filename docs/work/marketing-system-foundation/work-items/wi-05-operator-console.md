@@ -91,4 +91,4 @@ Better Auth with its Drizzle adapter keeps operators and sessions in our Postgre
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
-- **Remaining limitations:** The sign-in library awaits the owner's confirmation. No MFA yet (Better Auth's two-factor plugin is the planned path). Runs and costs are views only; starting runs arrives with PG-03 and PG-04. Not deployed to Vercel yet.
+- **Remaining limitations:** No MFA yet (Better Auth's two-factor plugin is the planned path). Runs and costs are views only; starting runs arrives with PG-03 and PG-04. Not deployed to Vercel yet.
