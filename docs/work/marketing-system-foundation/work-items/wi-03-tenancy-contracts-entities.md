@@ -42,7 +42,7 @@ tests:
     name: msf WI-03-T03
 evidence:
   - scenarios: [WI-03-T01, WI-03-T02, WI-03-T03]
-    revision: "606892f34751464601862ce2250ee6e1f0a6cd08"
+    revision: "9f0f0657f8eee8b2c0b9de096527f991e4ac4c6d"
     date: "2026-12-20"
     environment: "Local container, Node 22.23.5, Docker postgis/postgis:17-3.5"
     result: pass
