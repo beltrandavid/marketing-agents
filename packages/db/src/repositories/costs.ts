@@ -35,16 +35,27 @@ export function toUnits(amount: string | number): bigint {
 
 /**
  * A charge in units, rounded up: an amount finer than a ten-thousandth of a dollar still counts
- * as at least one unit, so many tiny charges cannot add up to zero recorded spend.
+ * as at least one unit, so many tiny charges cannot add up to zero recorded spend. The ceiling is
+ * taken on the number's shortest decimal form (what `String(amount)` prints), not on a float
+ * product, so no amount above a unit boundary can round down.
  */
 export function chargeUnits(amount: number): bigint {
+  if (!Number.isFinite(amount)) throw new Error(`Not a money amount: ${amount}`);
   if (amount <= 0) return 0n;
-  const scaled = amount * Number(UNITS);
-  const nearest = Math.round(scaled);
-  // Only float noise (0.3 * 10000 = 3000.0000000000005) snaps to the nearest unit; anything above it rounds up.
-  const noise = Number.EPSILON * Math.max(1, Math.abs(scaled)) * 4;
-  const units = Math.abs(scaled - nearest) <= noise ? nearest : Math.ceil(scaled);
-  return BigInt(Math.max(1, units));
+  const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(amount));
+  if (!match) throw new Error(`Not a money amount: ${amount}`);
+  const fraction = match[2] ?? "";
+  // amount = digits * 10^exponent, exactly.
+  const digits = BigInt(match[1]! + fraction);
+  const exponent = Number(match[3] ?? 0) - fraction.length + 4; // + 4 scales dollars to units
+  let units: bigint;
+  if (exponent >= 0) {
+    units = digits * 10n ** BigInt(exponent);
+  } else {
+    const divisor = 10n ** BigInt(-exponent);
+    units = digits / divisor + (digits % divisor === 0n ? 0n : 1n);
+  }
+  return units > 0n ? units : 1n;
 }
 
 export function fromUnits(units: bigint): string {
