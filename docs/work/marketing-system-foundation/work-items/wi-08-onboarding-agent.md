@@ -65,9 +65,9 @@ Unknown stays unknown; every filled field cites a page or an intake answer.
 
 ### WI-08-T02: Drafts for the first tenants need only edits
 
-- **Preconditions/input:** The wedding business site and intake.
-- **Action:** Run onboarding and review.
-- **Expected result:** The operator approves after edits without rewriting sections.
+- **Preconditions/input:** The sites and intake answers of both first tenants: the wedding business and the chosen tech startup.
+- **Action:** Run onboarding for each and review.
+- **Expected result:** For each tenant, the operator approves after edits without rewriting any section.
 - **Implementation/location:** Manual review by the owner.
 
 ## Delivery

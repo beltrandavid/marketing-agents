@@ -15,6 +15,8 @@ required_reading:
 - ../kickoff.md#req-008-discovery-finds-researches-and-scores-prospects-for-any-tenant
 - ../kickoff.md#req-009-operators-review-evidence-and-export-approved-prospects
 - ../design.md#relation-to-the-b2b-lead-generation-specification
+- ../sources/2026-12-20-b2b-lead-generation-spec.md#5-ranking-that-i-can-audit
+- ../sources/2026-12-20-b2b-lead-generation-spec.md#6-operator-experience-and-outputs
 tests:
 - id: WI-07-T01
   requirements: *id001
@@ -38,7 +40,7 @@ evidence: []
 
 ## Current state
 
-- **Blockers:** None.
+- **Blockers:** Partial. Second-tenant acceptance (WI-07-T03) waits on the second-tenant decision; the scorer, review screen, and export can proceed.
 - **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
 - **Required reading:** Read the ordered metadata links before implementing.
 

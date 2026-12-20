@@ -43,7 +43,7 @@ These rules come from the system design in the **Product Vision** (currently fou
 - TypeScript everywhere, 2-space indentation, ES modules.
 - `PascalCase` for React components, `camelCase` for functions and variables, kebab-case file names outside React components.
 - Validate every boundary (environment, HTTP input, model output, database rows from JSON columns) with schemas.
-- Keep secrets server-side and out of git; copy `.env.example` to `.env.local` or `.env`.
+- Keep secrets server-side and out of git; copy `.env.example` to `.env.local` at the repository root. The worker loads root `.env.local`, then `.env`, without overriding exported variables. The web app reads its own `apps/web/.env.local` once it needs configuration.
 
 ## Testing
 

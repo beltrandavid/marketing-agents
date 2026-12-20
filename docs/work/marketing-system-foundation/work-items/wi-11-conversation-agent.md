@@ -35,7 +35,7 @@ evidence: []
 
 ## Current state
 
-- **Blockers:** None.
+- **Blockers:** Partial. Live sending (WI-11-T03) waits on the sending-provider and outreach-domain decision. Sequencing, reply handling, and handoff can be built and tested in dry-run.
 - **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
 - **Required reading:** Read the ordered metadata links before implementing.
 
@@ -75,11 +75,11 @@ Replies stop sequences. Threads link to the event log.
 - **Expected result:** Remaining steps cancel; a reply draft goes to approval.
 - **Implementation/location:** Vitest. Selector name: `msf WI-11-T02`.
 
-### WI-11-T03: First tenant sends and hands off
+### WI-11-T03: Both first tenants send and hand off
 
-- **Preconditions/input:** The wedding tenant with approved partners and a test inbox.
-- **Action:** Run a small approved batch and reply from the test inbox.
-- **Expected result:** Messages arrive threaded; the handoff reaches the operator.
+- **Preconditions/input:** Both first tenants (wedding partners and tech-startup prospects), each with approved recipients and a test inbox.
+- **Action:** For each tenant, run a small approved batch and reply from the test inbox.
+- **Expected result:** For each tenant, messages arrive threaded and the handoff reaches the operator.
 - **Implementation/location:** Manual run by the owner.
 
 ## Delivery

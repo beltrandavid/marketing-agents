@@ -13,7 +13,12 @@ An agency runs this system to market client businesses end to end: understand th
 Split the system by capability, not by channel or funnel stage. Channels (email, ads, social, listings) are adapters. The CRM, consent, events, and spend are deterministic services.
 
 - **One writer per shared object.** Only Discovery creates prospects, only Lifecycle moves a customer's lifecycle stage, only Strategy writes the plan. Others propose changes through events.
-- **One owner per kind of external action.** Sending to a person, spending money, publishing, and changing a live site each have exactly one agent allowed to request them. The Action Gateway executes them after checking consent, budget, policy, and approval.
+- **One owner per kind of external action.** Each gateway action type has exactly one agent allowed to request it, and the Action Gateway executes it after checking consent, budget, policy, and approval:
+    - `send.prospect` (one-to-one messages to anyone not yet a customer, including replies to inquiries): Conversation.
+    - `send.customer` (messages to customers and opted-in nurture subscribers): Lifecycle. A contact moves from Conversation to Lifecycle when a conversion is recorded, and back only by an operator action.
+    - `spend.ads` (creating, raising, or reallocating ad budgets): Paid Media.
+    - `publish.content` (posts and pages): Organic Search and Content. `publish.reply` (public replies and listing edits): Presence. `site.change` (live page changes): Funnel and Experimentation.
+    - Data-vendor credits and model tokens are internal costs, not gateway actions: the cost meter caps them per tenant, agent, and run.
 - **Agents talk through the store and events**, such as `prospect.qualified` and `touch.replied`, not by chatting with each other. The orchestrator is a durable workflow engine, not a manager model.
 - **When to make something an agent:** no judgment means code; judgment without its own permissions, data, or evaluation means a mode of another agent; its own contract, evaluation, and permission profile means an agent.
 
@@ -39,7 +44,7 @@ Split the system by capability, not by channel or funnel stage. Channels (email,
 | 1 | Onboarding and Business Understanding | Strategy | Interview, site crawl, and history ingestion into the Business Profile, Brand Voice, offers, and conversion definitions. | None |
 | 2 | Research (market, competitor, voice of customer) | Strategy | Cited findings on objections, customer language, competitor offers and ads. | None |
 | 3 | Strategy and Planning | Strategy | Positioning, audience specs, offers, channel mix, budget split, KPIs. | None; plans and budgets need approval |
-| 4 | Prospect Discovery | Acquisition | Find, enrich, score, and evidence organizations and people matching an audience spec, including referral partners. | Data-vendor spend under a cap; never sends |
+| 4 | Prospect Discovery | Acquisition | Find, enrich, score, and evidence organizations and people matching an audience spec, including referral partners. | None; data-vendor credits are capped by the cost meter |
 | 5 | Paid Media | Acquisition | Campaign structure, audiences, budgets, creative rotation, pacing. Bidding left to platforms. | Spends; launches and increases need approval |
 | 6 | Organic Search and Content | Acquisition | Keyword strategy, briefs, audits, content calendar, publishing. | Publishes, with approval |
 | 7 | Presence, Listings and Reputation | Acquisition | Maps and directory listings, review requests and replies, social mentions. | Public replies; negative-review replies always approved |

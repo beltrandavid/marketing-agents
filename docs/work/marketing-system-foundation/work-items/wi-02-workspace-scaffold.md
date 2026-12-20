@@ -30,6 +30,22 @@ tests:
 - id: WI-02-T03
   requirements: *id001
   kind: static
+- id: WI-02-T04
+  requirements:
+  - REQ-016
+  kind: unit
+  path: ../../../../packages/core/src/env-files.test.ts
+  selector:
+    runner: vitest
+    name: msf WI-02-T04
+- id: WI-02-T05
+  requirements:
+  - REQ-016
+  kind: unit
+  path: ../../../../packages/core/src/env-files.test.ts
+  selector:
+    runner: vitest
+    name: msf WI-02-T05
 evidence:
   - scenarios: [WI-02-T01, WI-02-T02]
     revision: "fcce111c4873cc6463bad6af09bfe307f133d0bb"
@@ -97,6 +113,20 @@ Configuration is parsed once at start-up with zod and never echoes values. The w
 - **Action:** Run `npm run lint` and `npm run typecheck`.
 - **Expected result:** Both exit 0.
 - **Implementation/location:** Static check in CI.
+
+### WI-02-T04: Worker loads root environment files without overriding exports
+
+- **Preconditions/input:** A root `.env.local` and `.env` defining the same variable, and one variable already exported.
+- **Action:** Call `loadRootEnvFiles`.
+- **Expected result:** `.env.local` wins over `.env`; the exported value is kept.
+- **Implementation/location:** Vitest in packages/core. Selector name: `msf WI-02-T04`.
+
+### WI-02-T05: Missing environment files are not an error
+
+- **Preconditions/input:** A root with no environment files.
+- **Action:** Call `loadRootEnvFiles`.
+- **Expected result:** Returns an empty list and changes nothing.
+- **Implementation/location:** Vitest in packages/core. Selector name: `msf WI-02-T05`.
 
 ## Delivery
 

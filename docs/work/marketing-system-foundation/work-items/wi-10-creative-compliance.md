@@ -63,7 +63,7 @@ The reviewer runs as a separate model call with its own prompt and sees sources,
 
 - **Preconditions/input:** A seeded set of twenty drafts, eight with planted problems.
 - **Action:** Run the reviewer.
-- **Expected result:** All eight are fix or escalate; no clean draft is escalated more than twice.
+- **Expected result:** All eight planted problems get fix or escalate, and at least ten of the twelve clean drafts pass.
 - **Implementation/location:** Vitest with a golden set (live model, recorded). Selector name: `msf WI-10-T01`.
 
 ### WI-10-T02: A draft without a passing verdict cannot be requested

@@ -205,10 +205,38 @@
             "revision": "fcce111c4873cc6463bad6af09bfe307f133d0bb",
             "date": "2026-12-20"
           }
+        },
+        {
+          "id": "WI-02-T04",
+          "kind": "unit",
+          "requirements": [
+            "REQ-016"
+          ],
+          "path": "packages/core/src/env-files.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-02-T04"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-02-T05",
+          "kind": "unit",
+          "requirements": [
+            "REQ-016"
+          ],
+          "path": "packages/core/src/env-files.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-02-T05"
+          },
+          "command": null,
+          "latestEvidence": null
         }
       ],
-      "passes": true,
-      "complete": true
+      "passes": false,
+      "complete": false
     },
     {
       "id": "WI-03",
@@ -612,6 +640,20 @@
           "selector": {
             "runner": "vitest",
             "name": "msf WI-09-T03"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-09-T04",
+          "kind": "integration",
+          "requirements": [
+            "REQ-010"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-09-T04"
           },
           "command": null,
           "latestEvidence": null

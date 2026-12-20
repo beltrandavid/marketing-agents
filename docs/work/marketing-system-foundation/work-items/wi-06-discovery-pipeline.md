@@ -12,6 +12,8 @@ depends_on:
 required_reading:
 - ../kickoff.md#req-008-discovery-finds-researches-and-scores-prospects-for-any-tenant
 - ../design.md#agent-runtime
+- ../sources/2026-12-20-b2b-lead-generation-spec.md#3-campaigns-are-data
+- ../sources/2026-12-20-b2b-lead-generation-spec.md#4-discovery-and-research-workflow
 - ../design.md#relation-to-the-b2b-lead-generation-specification
 tests:
 - id: WI-06-T01
@@ -39,7 +41,7 @@ evidence: []
 
 ## Current state
 
-- **Blockers:** None.
+- **Blockers:** Partial. Paid sources wait on the data-vendor budget decision (kickoff Open decisions); free sources, the crawler, and the research loop can proceed.
 - **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
 - **Required reading:** Read the ordered metadata links before implementing.
 

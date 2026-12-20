@@ -36,6 +36,13 @@ tests:
   selector:
     runner: vitest
     name: msf WI-09-T03
+- id: WI-09-T04
+  requirements:
+  - REQ-010
+  kind: integration
+  selector:
+    runner: vitest
+    name: msf WI-09-T04
 evidence: []
 ---
 
@@ -43,7 +50,7 @@ evidence: []
 
 ## Current state
 
-- **Blockers:** None.
+- **Blockers:** Partial. The live email adapter waits on the sending-provider and outreach-domain decision, and on verifying current legal and sender rules. The gateway checks, dry-run, approvals, and autonomy can proceed.
 - **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
 - **Required reading:** Read the ordered metadata links before implementing.
 
@@ -71,7 +78,7 @@ The gateway is the only holder of channel credentials. Legal and sender rules ar
 
 ### WI-09-T01: Each failed check refuses the action
 
-- **Preconditions/input:** Requests failing consent, budget, approval, and window in turn.
+- **Preconditions/input:** Requests failing consent, budget, policy, approval, rate limit, and send window in turn.
 - **Action:** Submit each.
 - **Expected result:** Each is refused with its reason and an `action.refused` event; nothing is sent.
 - **Implementation/location:** Vitest. Selector name: `msf WI-09-T01`.
@@ -89,6 +96,13 @@ The gateway is the only holder of channel credentials. Legal and sender rules ar
 - **Action:** Record a complaint, then flip the kill switch.
 - **Expected result:** The next request needs per-item approval; after the switch all requests are refused.
 - **Implementation/location:** Vitest. Selector name: `msf WI-09-T03`.
+
+### WI-09-T04: Dry-run never executes
+
+- **Preconditions/input:** A tenant in dry-run with an approved, valid send and a fake adapter.
+- **Action:** Submit the request.
+- **Expected result:** Every check runs and is recorded with an `action.dry_run` event; the adapter is never called.
+- **Implementation/location:** Vitest. Selector name: `msf WI-09-T04`.
 
 ## Delivery
 

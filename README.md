@@ -10,7 +10,7 @@ A done-for-you, multi-agent marketing system: specialized AI agents (onboarding,
 
 ```sh
 npm install
-cp .env.example .env.local
+cp .env.example .env.local   # the worker loads root .env.local, then .env
 npm run db:up
 npm run dev          # operator console on http://localhost:3000
 npm run dev:worker   # worker
