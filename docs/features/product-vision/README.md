@@ -14,8 +14,9 @@ Split the system by capability, not by channel or funnel stage. Channels (email,
 
 - **One writer per shared object.** Only Discovery creates prospects, only Lifecycle moves a customer's lifecycle stage, only Strategy writes the plan. Others propose changes through events.
 - **One owner per kind of external action.** Each gateway action type has exactly one agent allowed to request it, and the Action Gateway executes it after checking consent, budget, policy, and approval:
-    - `send.prospect` (one-to-one messages to anyone not yet a customer, including replies to inquiries): Conversation.
-    - `send.customer` (messages to customers and opted-in nurture subscribers): Lifecycle. A contact moves from Conversation to Lifecycle when a conversion is recorded, and back only by an operator action.
+    - Each contact has exactly one sending owner at a time, set by the contact's recorded state, so the two send types never overlap.
+    - `send.prospect` (one-to-one messages, including replies to inquiries, to a contact with no recorded conversion and no nurture opt-in): Conversation.
+    - `send.customer` (messages to a contact with a recorded conversion or a nurture opt-in): Lifecycle. A contact moves from Conversation to Lifecycle when the first conversion or opt-in is recorded, and moves back only by an operator action. Lifecycle hands a subscriber's sales reply to the operator, not to Conversation.
     - `spend.ads` (creating, raising, or reallocating ad budgets): Paid Media.
     - `publish.content` (posts and pages): Organic Search and Content. `publish.reply` (public replies and listing edits): Presence. `site.change` (live page changes): Funnel and Experimentation.
     - Data-vendor credits and model tokens are internal costs, not gateway actions: the cost meter caps them per tenant, agent, and run.
