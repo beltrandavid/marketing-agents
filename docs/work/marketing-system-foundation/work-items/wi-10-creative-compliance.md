@@ -78,6 +78,6 @@ The reviewer runs as a separate model call with its own prompt and sees sources,
 - **Implementation:** Not started. Delivery group: PG-05.
 - **Pull request:** Not opened yet.
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
-- **Deployment/release:** Local development only until hosting is decided.
+- **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
 - **Remaining limitations:** None beyond the open decisions in the kickoff.

@@ -1,6 +1,6 @@
 # Infrastructure research: worker host, database, and outreach email
 
-Researched 2026-12-20 from vendor pages; prices and policies change, so re-check before buying. This is a proposal awaiting the owner's approval, not a decision.
+Researched 2026-12-20 from vendor pages; prices and policies change, so re-check before buying. The owner approved this setup on 2026-12-20; the design's Decisions record it.
 
 ## Recommendation
 

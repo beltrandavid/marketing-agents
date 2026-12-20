@@ -89,7 +89,7 @@ The verbatim import sits in the first commit, verified by its sha256 manifest; t
 - **Implementation:** In progress in the PG-01 pull request. Delivery group: PG-01.
 - **Pull request:** Not opened yet.
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
-- **Deployment/release:** Local development only until hosting is decided.
+- **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
 - **Planning handoff:** [planning-handoff-2026-12-20.md](../evidence/planning-handoff-2026-12-20.md)
 - **Remaining limitations:** None beyond the open decisions in the kickoff.

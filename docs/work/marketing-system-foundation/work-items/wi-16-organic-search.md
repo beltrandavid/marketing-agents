@@ -59,6 +59,6 @@ Plan as a new initiative or new groups when taken up.
 - **Implementation:** Not started. Delivery group: none (deferred).
 - **Pull request:** Not opened yet.
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
-- **Deployment/release:** Local development only until hosting is decided.
+- **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
 - **Remaining limitations:** Not planned in detail.

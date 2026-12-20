@@ -92,6 +92,6 @@ Rubrics come from the AudienceSpec. Score and confidence are separate numbers.
 - **Implementation:** Not started. Delivery group: PG-03.
 - **Pull request:** Not opened yet.
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
-- **Deployment/release:** Local development only until hosting is decided.
+- **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
 - **Remaining limitations:** None beyond the open decisions in the kickoff.

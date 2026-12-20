@@ -50,7 +50,7 @@ evidence: []
 
 ## Current state
 
-- **Blockers:** Partial. The live email adapter waits on approval of the proposed outreach sending stack, and on verifying current legal and sender rules. The gateway checks, dry-run, approvals, and autonomy can proceed.
+- **Blockers:** Partial. The live email adapter (Instantly, per-tenant outreach domains) waits on buying those accounts and on verifying current legal and sender rules. The gateway checks, dry-run, approvals, and autonomy can proceed.
 - **Next action:** Wait for this item's group to be selected; then read the required reading and write the first failing scenario test.
 - **Required reading:** Read the ordered metadata links before implementing.
 
@@ -109,6 +109,6 @@ The gateway is the only holder of channel credentials. Legal and sender rules ar
 - **Implementation:** Not started. Delivery group: PG-04.
 - **Pull request:** Not opened yet.
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
-- **Deployment/release:** Local development only until hosting is decided.
+- **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
 - **Remaining limitations:** None beyond the open decisions in the kickoff.

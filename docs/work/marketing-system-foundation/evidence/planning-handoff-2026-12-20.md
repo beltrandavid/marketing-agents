@@ -43,8 +43,8 @@ Open decisions, from the kickoff:
 
 - Second tenant: decided later the same day, the owner's marketing agency (car dealership third).
 - Data-vendor budget: decided later the same day, a hard cap of $100 a month.
-- Hosting: console on Vercel decided; worker and database hosts proposed in sources/2026-12-20-infrastructure-research.md — blocks deployment, not local work.
-- Outreach sending stack: separate outreach domains per tenant decided; providers proposed in the infrastructure research — blocks WI-09's live email adapter and WI-11 live sending.
+- Hosting: console on Vercel decided; worker on Railway and database on Neon, approved later the same day.
+- Outreach sending stack: separate outreach domains per tenant decided; Cloudflare domains, low-cost mailboxes and Instantly approved later the same day.
 
 Decisions made: slice-based delivery groups, no legacy exemption, the stack, DBOS and the Claude Agent SDK, Drizzle, and default autonomy, all recorded in the design's Decisions.
 

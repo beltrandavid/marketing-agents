@@ -185,15 +185,18 @@ Consumer AudienceSpecs producing named contacts from consented marketplaces, pub
 - **Cost:** model and data-vendor spend is capped per tenant and run. Data-vendor spend starts at a hard cap of $100 a month across all tenants.
 - **Security:** secrets server-side only; fetched content and inbound email are data, never instructions; agents have narrow tools.
 - **Accessibility:** the operator console meets keyboard and contrast basics; mobile layout is not required for an internal console.
-- **Rollout:** local-first until hosting is decided (see Open decisions).
+- **Rollout:** local-first until each slice deploys to the decided hosts: Vercel for the console, Railway for the worker, and Neon for Postgres.
 
 ## Open decisions
 
-- **Worker and database hosts:** the console is on Vercel (decided). Proposed, awaiting the owner: the worker on Railway and Postgres 17 with PostGIS on Neon, with DBOS on Neon's direct connection and Vercel on the pooled one. Reasons and costs are in the infrastructure research source. Blocks deployment work, not local development.
-- **Outreach sending stack:** the first pass sends for focusonyouphotography.com, and every tenant gets separate outreach domains (both decided). Forward Email stays on main domains only, because its terms require opted-in recipients. Proposed, awaiting the owner: low-cost SMTP or Google mailboxes on the outreach domains, a cold-email sequencer such as Instantly for warmup and sending, and Cloudflare Registrar and DNS APIs for domains. Blocks WI-09's live email adapter and WI-11 live sending.
+None. Decided on 2026-12-20 (see the design's Decisions):
+
+- **Hosts:** console on Vercel, worker on Railway, Postgres 17 with PostGIS on Neon. DBOS uses Neon's direct connection; Vercel uses the pooled one.
+- **Outreach sending stack:** every tenant gets separate outreach domains registered and configured through the Cloudflare Registrar and DNS APIs, low-cost SMTP or Google mailboxes on them, and Instantly for warmup and sending. Forward Email stays on main domains only, because its terms require opted-in recipients. The first pass sends for focusonyouphotography.com.
 
 ## Changes to requirements
 
 - 2026-12-20: initial version, written from the agreed agent roster, the owner's answers (agency product starting with the wedding business; service businesses and tech startups; both ad audiences and named consumer lists; recommended autonomy defaults), and the request for a new LLM-first repository with fewer, larger pull requests. 
 - 2026-12-20: second tenant is the owner's own marketing agency, with a car dealership third; console hosting is Vercel; first-pass sending is for focusonyouphotography.com.
 - 2026-12-20: data-vendor cap set at $100 a month; REQ-012 now requires separate, warmed outreach domains for every tenant.
+- 2026-12-20: hosts and outreach sending stack approved by the owner.
