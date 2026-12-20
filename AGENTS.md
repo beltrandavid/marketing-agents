@@ -20,8 +20,8 @@ This repository builds a done-for-you, multi-agent marketing system: specialized
 
 ## Commands
 
-- `npm install` — install all workspaces.
-- `npm run db:up` / `npm run db:down` — start or stop local Postgres with PostGIS (Docker Compose).
+- `npm install` — install all workspaces (Node `^22.18.0 || >=24`).
+- `npm run db:up` / `npm run db:down` — start or stop local Postgres with PostGIS (Docker Compose); `db:up` waits until the database is healthy.
 - `npm run dev` — web app; `npm run dev:worker` — worker.
 - `npm run lint`, `npm run typecheck`, `npm run test` — must pass before a pull request is ready.
 - `npm run docs:generate -- docs/work/<initiative>` and `npm run docs:check` — regenerate and validate initiative records.
