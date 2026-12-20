@@ -25,14 +25,14 @@ tests:
   kind: manual
 evidence:
   - scenarios: [WI-05-T01]
-    revision: "9f0f0657f8eee8b2c0b9de096527f991e4ac4c6d"
+    revision: "4eac549cc25299738e040ea9ac94b60bb748cda7"
     date: "2026-12-20"
     environment: "Local container, Node 22.23.5, Docker postgis/postgis:17-3.5"
     result: pass
     source: "npx vitest run -t 'msf WI-0[345]'"
     limitations: "Local run against the route handlers and proxy function, with Better Auth 1.7.31; CI passed on the first PR 2 push; this rerun follows the review fixes."
   - scenarios: [WI-05-T02]
-    revision: "9f0f0657f8eee8b2c0b9de096527f991e4ac4c6d"
+    revision: "4eac549cc25299738e040ea9ac94b60bb748cda7"
     date: "2026-12-20"
     environment: "Local container, next build and next start, Chromium headless, Docker postgis/postgis:17-3.5"
     result: pass
