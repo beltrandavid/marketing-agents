@@ -18,6 +18,11 @@ declare module "vitest" {
 
 export default async function setup(project: TestProject) {
   const adminUrl = process.env.TEST_DATABASE_URL ?? DEFAULT_ADMIN_URL;
+  // Build the test URL before creating the database, so a URL the WHATWG parser rejects
+  // (such as a Unix-socket path) fails here and never leaves a database behind.
+  const url = new URL(adminUrl);
+  url.pathname = `/${TEST_DATABASE}`;
+  const databaseUrl = url.toString();
   const admin = new pg.Client({ connectionString: adminUrl });
   try {
     await admin.connect();
@@ -44,14 +49,12 @@ export default async function setup(project: TestProject) {
     }
   };
 
-  const url = new URL(adminUrl);
-  url.pathname = `/${TEST_DATABASE}`;
   try {
-    await runMigrations(url.toString());
+    await runMigrations(databaseUrl);
+    project.provide("databaseUrl", databaseUrl);
   } catch (error) {
     await dropDatabase().catch(() => undefined);
     throw error;
   }
-  project.provide("databaseUrl", url.toString());
   return dropDatabase;
 }
