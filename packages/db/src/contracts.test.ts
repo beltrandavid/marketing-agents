@@ -106,6 +106,8 @@ describe("msf WI-03-T02: contracts round-trip and reject bad references", () => 
       data: audienceSpec({ businessProfileId: profileId.toUpperCase(), offerIds: [offerId.toUpperCase()] }),
     });
     expect((await approveContract(handle.db, ctx, saved.contractId.toUpperCase(), 1)).contractId).toBe(saved.contractId);
+    // Other spellings Postgres accepts (no hyphens) would take a different lock key, so they are refused.
+    await expect(getContract(handle.db, ctx, saved.contractId.replaceAll("-", ""))).rejects.toBeInstanceOf(ValidationError);
     const envelope = JSON.parse(await exportContract(handle.db, ctx, saved.contractId)) as Record<string, unknown>;
     const other = await makeTenant(handle);
     await expect(importContract(handle.db, other, JSON.stringify({ ...envelope, version: 2_147_483_648 }))).rejects.toBeInstanceOf(

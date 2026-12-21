@@ -12,6 +12,7 @@ import {
 import { and, asc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Queryable, Transaction } from "../client";
+import { canonicalId } from "../ids";
 import { ValidationError, VersionConflictError } from "../errors";
 import { contactPoints, contracts, entityReviewItems, fieldProvenance, leads, organizations, people } from "../schema";
 import { createdBy, refuse, requireTenant, type TenantContext } from "../tenant-context";
@@ -258,7 +259,7 @@ export async function addOrganizationFields(
   input: { fields: unknown; expectedVersion?: number },
 ): Promise<OrganizationRow> {
   requireTenant(ctx, "addOrganizationFields");
-  id = id.toLowerCase();
+  id = canonicalId(id);
   const fields = parseFields(ctx, input.fields, []);
   await getOrganization(db, ctx, id);
   return db.transaction(async (tx) => {
@@ -305,7 +306,7 @@ export async function resolveOrganizationReview(
   decision: { action: "merge"; organizationId: string } | { action: "create" } | { action: "reject" },
 ): Promise<ReviewItemRow> {
   requireTenant(ctx, "resolveOrganizationReview");
-  if (decision.action === "merge") decision = { ...decision, organizationId: decision.organizationId.toLowerCase() };
+  if (decision.action === "merge") decision = { ...decision, organizationId: canonicalId(decision.organizationId, "organizationId") };
   const [item] = await db
     .select()
     .from(entityReviewItems)

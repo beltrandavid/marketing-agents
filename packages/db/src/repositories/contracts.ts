@@ -13,6 +13,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database, Queryable } from "../client";
+import { canonicalId } from "../ids";
 import { ValidationError, VersionConflictError } from "../errors";
 import { contracts, contractVersions } from "../schema";
 import { createdBy, refuse, requireTenant, type TenantContext } from "../tenant-context";
@@ -70,7 +71,7 @@ async function checkReferences(db: Queryable, tenantId: string, kind: ContractKi
 /** Validate and save a new version of a contract. The stored version is unchanged on any failure. */
 export async function saveContract(db: Database, ctx: TenantContext, input: SaveContractInput): Promise<ContractVersionRow> {
   requireTenant(ctx, "saveContract");
-  input = { ...input, contractId: input.contractId?.toLowerCase() };
+  input = { ...input, contractId: input.contractId === undefined ? undefined : canonicalId(input.contractId, "contractId") };
   if (!contractKinds.includes(input.kind)) throw new ValidationError([{ path: "kind", message: "Unknown contract kind" }]);
   let data: Record<string, unknown>;
   try {
@@ -130,7 +131,7 @@ export async function getContract(
   version?: number,
 ): Promise<ContractVersionRow> {
   requireTenant(ctx, "getContract");
-  contractId = contractId.toLowerCase();
+  contractId = canonicalId(contractId, "contractId");
   const conditions = [eq(contractVersions.tenantId, ctx.tenantId), eq(contractVersions.contractId, contractId)];
   if (version !== undefined) conditions.push(eq(contractVersions.version, version));
   const [row] = await db
@@ -162,7 +163,7 @@ export async function approveContract(
   version: number,
 ): Promise<ContractVersionRow> {
   requireTenant(ctx, "approveContract");
-  contractId = contractId.toLowerCase();
+  contractId = canonicalId(contractId, "contractId");
   if (!(await latestVersion(db, ctx.tenantId, contractId))) return refuse(db, ctx, "contract", contractId, "approveContract");
   return db.transaction(async (tx) => {
     // The same lock as saveContract, so a save cannot slip in between the version check and the approval.
