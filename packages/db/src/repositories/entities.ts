@@ -241,6 +241,7 @@ export async function addOrganizationFields(
   input: { fields: unknown; expectedVersion?: number },
 ): Promise<OrganizationRow> {
   requireTenant(ctx, "addOrganizationFields");
+  id = id.toLowerCase();
   const fields = parseFields(input.fields, []);
   await getOrganization(db, ctx, id);
   return db.transaction(async (tx) => {
@@ -287,6 +288,7 @@ export async function resolveOrganizationReview(
   decision: { action: "merge"; organizationId: string } | { action: "create" } | { action: "reject" },
 ): Promise<ReviewItemRow> {
   requireTenant(ctx, "resolveOrganizationReview");
+  if (decision.action === "merge") decision = { ...decision, organizationId: decision.organizationId.toLowerCase() };
   const [item] = await db
     .select()
     .from(entityReviewItems)

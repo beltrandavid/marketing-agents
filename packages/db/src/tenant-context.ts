@@ -13,10 +13,15 @@ export interface TenantContext {
   readonly actor: Actor;
 }
 
-const tenantIdSchema = z.string().uuid();
+// Only the canonical lowercase spelling is accepted, so tenant lock keys and comparisons see one
+// spelling per tenant. tenantContext() lowercases; a hand-built context with uppercase is refused.
+const tenantIdSchema = z
+  .string()
+  .uuid()
+  .refine((id) => id === id.toLowerCase());
 
 export function tenantContext(tenantId: string, actor: Actor): TenantContext {
-  return Object.freeze({ tenantId, actor: actorSchema.parse(actor) });
+  return Object.freeze({ tenantId: tenantId.toLowerCase(), actor: actorSchema.parse(actor) });
 }
 
 /** Refuse a call that has no valid tenant before it touches the database, and log the refusal. */

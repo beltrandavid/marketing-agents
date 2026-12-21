@@ -40,22 +40,32 @@ export function toUnits(amount: string | number): bigint {
  * product, so no amount above a unit boundary can round down.
  */
 export function chargeUnits(amount: number): bigint {
-  if (!Number.isFinite(amount)) throw new Error(`Not a money amount: ${amount}`);
-  if (amount <= 0) return 0n;
+  const units = decimalUnits(amount, "up");
+  return amount > 0 && units === 0n ? 1n : units;
+}
+
+/** A cap in units, rounded down, so a cap finer than a ten-thousandth never allows more than asked. */
+export function capUnits(amount: number): bigint {
+  return decimalUnits(amount, "down");
+}
+
+/**
+ * Dollars to units, rounded on the number's shortest decimal form (what `String(amount)` prints)
+ * with integer math, so there is no float product to round the wrong way.
+ */
+function decimalUnits(amount: number, direction: "up" | "down"): bigint {
+  if (!Number.isFinite(amount) || amount < 0) throw new Error(`Not a money amount: ${amount}`);
+  if (amount === 0) return 0n;
   const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(amount));
   if (!match) throw new Error(`Not a money amount: ${amount}`);
   const fraction = match[2] ?? "";
   // amount = digits * 10^exponent, exactly.
   const digits = BigInt(match[1]! + fraction);
   const exponent = Number(match[3] ?? 0) - fraction.length + 4; // + 4 scales dollars to units
-  let units: bigint;
-  if (exponent >= 0) {
-    units = digits * 10n ** BigInt(exponent);
-  } else {
-    const divisor = 10n ** BigInt(-exponent);
-    units = digits / divisor + (digits % divisor === 0n ? 0n : 1n);
-  }
-  return units > 0n ? units : 1n;
+  if (exponent >= 0) return digits * 10n ** BigInt(exponent);
+  const divisor = 10n ** BigInt(-exponent);
+  const remainder = digits % divisor === 0n ? 0n : 1n;
+  return digits / divisor + (direction === "up" ? remainder : 0n);
 }
 
 export function fromUnits(units: bigint): string {
@@ -96,7 +106,7 @@ export async function startRun(
         tenantId: ctx.tenantId,
         kind: input.kind,
         agent: input.agent,
-        costCapUsd: input.costCapUsd.toFixed(4),
+        costCapUsd: fromUnits(capUnits(input.costCapUsd)),
         workflowId: input.workflowId ?? null,
         createdBy: createdBy(ctx),
       })
@@ -187,7 +197,10 @@ export async function finishRun(
 
 export const reservationInputSchema = z
   .object({
-    runId: z.string().uuid(),
+    runId: z
+      .string()
+      .uuid()
+      .transform((id) => id.toLowerCase()),
     agent: z.string().min(1),
     category: z.enum(["model", "data_vendor", "send"]),
     amountUsd: usdSchema,
@@ -267,6 +280,9 @@ export async function reserveCost(
 
     // The kill switch stops every billable call for the tenant, replays included, under the tenant lock.
     if (tenant?.killSwitch) return refuseAt("kill_switch", null, null);
+    // A stopped run starts no new call, replays included. A call that already reached the provider
+    // is past its reservation step, so it still records its output and settles.
+    if (run!.status !== "running") return refuseAt("run_not_running", null, null);
 
     const [existing] = await tx
       .select()
@@ -285,8 +301,6 @@ export async function reserveCost(
       }
       return { ok: true, reservationId: existing.id, replayed: true };
     }
-
-    if (run!.status !== "running") return refuseAt("run_not_running", null, null);
 
     const [runSpent] = await tx
       .select({ total: sql<string>`coalesce(sum(${costEntries.amountUsd}), 0)::text` })

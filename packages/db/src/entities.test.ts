@@ -29,14 +29,20 @@ afterAll(async () => {
 const sourced = (url: string, values: Record<string, string>) =>
   Object.entries(values).map(([field, value]) => ({ field, value, provenance: externalSource(url) }));
 
-describe("msf WI-03-T03: duplicate organizations merge and keep both sources", () => {
-  let ctx: TenantContext;
-
-  beforeAll(async () => {
-    ctx = await makeTenant(handle);
+/** A fresh tenant holding one organization, Harbor Venue LLC at harborvenue.example, so each test stands alone. */
+async function harborTenant(): Promise<{ ctx: TenantContext }> {
+  const ctx = await makeTenant(handle);
+  const result = await writeOrganization(handle.db, ctx, {
+    fields: sourced("https://www.harborvenue.example/about", { name: "Harbor Venue LLC", domain: "harborvenue.example" }),
   });
+  if (result.outcome !== "created") throw new Error("setup");
+  return { ctx };
+}
+
+describe("msf WI-03-T03: duplicate organizations merge and keep both sources", () => {
 
   it("merges the same domain from two sources into one organization with both provenance entries", async () => {
+    const ctx = await makeTenant(handle);
     const first = await writeOrganization(handle.db, ctx, {
       fields: sourced("https://www.harborvenue.example/about", { name: "Harbor Venue LLC", website: "https://www.HarborVenue.example/about" }),
     });
@@ -59,6 +65,7 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
   });
 
   it("sends an ambiguous name-only match to review instead of merging or duplicating", async () => {
+    const { ctx } = await harborTenant();
     const result = await writeOrganization(handle.db, ctx, {
       fields: sourced("https://reviews.example/harbor-venue", { name: "Harbor Venue, Inc." }),
     });
@@ -126,7 +133,17 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
     expect(again).toMatchObject({ outcome: "merged", organizationId: created.organizationId });
   });
 
+  it("accepts an organization id in either letter case", async () => {
+    const { ctx } = await harborTenant();
+    const target = (await listOrganizations(handle.db, ctx))[0]!;
+    const updated = await addOrganizationFields(handle.db, ctx, target.id.toUpperCase(), {
+      fields: sourced("https://harborvenue.example/", { domain: "harborvenue.example" }),
+    });
+    expect(updated.id).toBe(target.id);
+  });
+
   it("rejects a contact value that normalizes to nothing", async () => {
+    const { ctx } = await harborTenant();
     const target = (await listOrganizations(handle.db, ctx))[0]!;
     await expect(
       writeContactPoint(handle.db, ctx, {
@@ -141,6 +158,7 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
   });
 
   it("only links a lead to an audience spec of the same tenant", async () => {
+    const { ctx } = await harborTenant();
     const target = (await listOrganizations(handle.db, ctx))[0]!;
     const profile = await saveContract(handle.db, ctx, {
       kind: "business_profile",
@@ -152,6 +170,7 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
   });
 
   it("sends conflicting identity keys to review", async () => {
+    const { ctx } = await harborTenant();
     const other = await writeOrganization(handle.db, ctx, {
       fields: sourced("https://registry.example/123", { name: "Cliffside Hall", registryId: "CA-123" }),
     });
@@ -164,6 +183,7 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
   });
 
   it("rejects a write without provenance and resolves the same contact point to one record", async () => {
+    const { ctx } = await harborTenant();
     await expect(writeOrganization(handle.db, ctx, { fields: [{ field: "name", value: "No Source" }] })).rejects.toBeInstanceOf(
       ValidationError,
     );

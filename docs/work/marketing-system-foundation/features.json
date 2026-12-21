@@ -468,7 +468,7 @@
           "selector": null,
           "command": null,
           "latestEvidence": {
-            "result": "pass",
+            "result": "not-run",
             "revision": "4eac549cc25299738e040ea9ac94b60bb748cda7",
             "date": "2026-12-20"
           }

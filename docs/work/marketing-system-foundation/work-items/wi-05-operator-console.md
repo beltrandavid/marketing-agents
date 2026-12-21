@@ -35,7 +35,7 @@ evidence:
     revision: "4eac549cc25299738e040ea9ac94b60bb748cda7"
     date: "2026-12-20"
     environment: "Local container, next build and next start, Chromium headless, Docker postgis/postgis:17-3.5"
-    result: pass
+    result: not-run
     source: "Playwright-driven walkthrough of next start: sign in, create tenant, create business profile and offer, create an audience spec with validation errors shown under fields, fix, save, approve, export"
     limitations: "Driven by a script in a headless browser rather than a person; the owner has not walked through it yet. Not deployed."
 ---
@@ -45,7 +45,7 @@ evidence:
 ## Current state
 
 - **Blockers:** None.
-- **Next action:** Confirm the sign-in choice with the owner (Better Auth recommended), then get the PG-02 pull request through CI and review.
+- **Next action:** The owner chose Better Auth on 2026-12-20 (see design.md). Get the PG-02 pull request through CI and review, then have the owner walk through WI-05-T02.
 - **Required reading:** Read the ordered metadata links before implementing.
 
 ## Who

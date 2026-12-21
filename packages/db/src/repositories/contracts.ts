@@ -3,6 +3,7 @@ import {
   ContractValidationError,
   contractKinds,
   contractReferences,
+  MAX_CONTRACT_VERSION,
   exportContract as serializeContract,
   importContract as parseContractExport,
   parseContractData,
@@ -55,13 +56,13 @@ async function checkReferences(db: Queryable, tenantId: string, kind: ContractKi
         eq(contractVersions.tenantId, tenantId),
         inArray(
           contractVersions.contractId,
-          references.map((reference) => reference.id),
+          references.map((reference) => reference.id.toLowerCase()),
         ),
       ),
     );
   const found = new Map(rows.map((row) => [row.contractId, row.kind]));
   const errors: FieldError[] = references
-    .filter((reference) => found.get(reference.id) !== reference.kind)
+    .filter((reference) => found.get(reference.id.toLowerCase()) !== reference.kind)
     .map((reference) => ({ path: reference.path, message: `No ${reference.kind.replace("_", " ")} with this id in this tenant` }));
   if (errors.length > 0) throw new ValidationError(errors);
 }
@@ -69,6 +70,7 @@ async function checkReferences(db: Queryable, tenantId: string, kind: ContractKi
 /** Validate and save a new version of a contract. The stored version is unchanged on any failure. */
 export async function saveContract(db: Database, ctx: TenantContext, input: SaveContractInput): Promise<ContractVersionRow> {
   requireTenant(ctx, "saveContract");
+  input = { ...input, contractId: input.contractId?.toLowerCase() };
   if (!contractKinds.includes(input.kind)) throw new ValidationError([{ path: "kind", message: "Unknown contract kind" }]);
   let data: Record<string, unknown>;
   try {
@@ -87,6 +89,9 @@ export async function saveContract(db: Database, ctx: TenantContext, input: Save
     const current = input.contractId ? await latestVersion(tx, ctx.tenantId, contractId) : undefined;
     if (current && current.kind !== input.kind) {
       throw new ValidationError([{ path: "kind", message: `This contract is a ${current.kind}` }]);
+    }
+    if (current && current.version >= MAX_CONTRACT_VERSION) {
+      throw new VersionConflictError(`Contract ${contractId} has reached the highest version number`);
     }
     if (input.expectedVersion !== undefined && (current?.version ?? 0) !== input.expectedVersion) {
       throw new VersionConflictError(
@@ -125,6 +130,7 @@ export async function getContract(
   version?: number,
 ): Promise<ContractVersionRow> {
   requireTenant(ctx, "getContract");
+  contractId = contractId.toLowerCase();
   const conditions = [eq(contractVersions.tenantId, ctx.tenantId), eq(contractVersions.contractId, contractId)];
   if (version !== undefined) conditions.push(eq(contractVersions.version, version));
   const [row] = await db
@@ -156,6 +162,7 @@ export async function approveContract(
   version: number,
 ): Promise<ContractVersionRow> {
   requireTenant(ctx, "approveContract");
+  contractId = contractId.toLowerCase();
   if (!(await latestVersion(db, ctx.tenantId, contractId))) return refuse(db, ctx, "contract", contractId, "approveContract");
   return db.transaction(async (tx) => {
     // The same lock as saveContract, so a save cannot slip in between the version check and the approval.

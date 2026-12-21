@@ -84,7 +84,6 @@ async function meteredRunWorkflow(
   input: MeteredRunInput,
 ): Promise<MeteredRunResult> {
   const ctx = tenantContext(input.tenantId, input.actor);
-  const tool = billableTool(input.tool);
   const threshold = input.breakerThreshold ?? 3;
   const workflowId = DBOS.workflowID!;
   let calls = 0;
@@ -115,6 +114,8 @@ async function meteredRunWorkflow(
   }
 
   async function runCalls(): Promise<MeteredRunResult> {
+    // Resolved inside the failure handler, so an unknown tool marks the run failed.
+    const tool = billableTool(input.tool);
     let consecutiveFailures = 0;
 
     for (const [index, toolInput] of input.inputs.entries()) {

@@ -28,12 +28,18 @@ export function parseContractData<K extends ContractKind>(kind: K, data: unknown
   return parsed.data as z.infer<(typeof contractSchemas)[K]>;
 }
 
+/** Versions are stored in a Postgres integer column. */
+export const MAX_CONTRACT_VERSION = 2_147_483_647;
+
 /** The portable form of one contract version, used for JSON export and import. */
 export const contractEnvelopeSchema = z
   .object({
     kind: z.enum(contractKinds),
-    id: z.string().uuid(),
-    version: z.number().int().positive(),
+    id: z
+      .string()
+      .uuid()
+      .transform((id) => id.toLowerCase()),
+    version: z.number().int().positive().max(MAX_CONTRACT_VERSION),
     schemaVersion: z.literal(CONTRACT_SCHEMA_VERSION),
     data: z.record(z.unknown()),
   })

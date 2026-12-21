@@ -5,6 +5,7 @@ import type { Database, Queryable } from "../client";
 import { ValidationError } from "../errors";
 import { tenants } from "../schema";
 import { requireTenant, tenantContext, type TenantContext } from "../tenant-context";
+import { capUnits, fromUnits } from "./costs";
 import { recordEvent } from "./events";
 
 export const newTenantSchema = z
@@ -40,7 +41,7 @@ export async function createTenant(db: Database, actor: Actor, input: NewTenant)
       .values({
         slug: parsed.data.slug,
         name: parsed.data.name,
-        monthlyCostCapUsd: parsed.data.monthlyCostCapUsd?.toFixed(4) ?? null,
+        monthlyCostCapUsd: parsed.data.monthlyCostCapUsd == null ? null : fromUnits(capUnits(parsed.data.monthlyCostCapUsd)),
         createdBy: actorLabel(who),
       })
       .onConflictDoNothing({ target: tenants.slug })

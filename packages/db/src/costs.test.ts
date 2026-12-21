@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DatabaseHandle } from "./client";
 import { ValidationError, VersionConflictError } from "./errors";
-import { chargeUnits, reserveCost, runSpendUsd, settleCost, startRun } from "./repositories/costs";
+import { capUnits, chargeUnits, finishRun, reserveCost, runSpendUsd, settleCost, startRun } from "./repositories/costs";
 import { listEvents, recordEvent } from "./repositories/events";
 import { setKillSwitch } from "./repositories/tenants";
+import { TenantRequiredError } from "./errors";
 import { makeTenant, openTestDatabase } from "./testing";
+import { tenantContext } from "./tenant-context";
 
 let handle: DatabaseHandle;
 
@@ -79,6 +81,36 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
     expect(await reserveCost(handle.db, ctx, reservation(run.id, "before"))).toMatchObject({ ok: false, scope: "kill_switch" });
     await setKillSwitch(handle.db, ctx, false);
     expect(await reserveCost(handle.db, ctx, reservation(run.id, "resumed"))).toMatchObject({ ok: true });
+  });
+
+  it("rounds caps down, so a cap never allows more than was asked", async () => {
+    expect(capUnits(0.10006)).toBe(1000n);
+    expect(capUnits(0.1)).toBe(1000n);
+    const ctx = await makeTenant(handle);
+    const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 0.10006 });
+    expect(run.costCapUsd).toBe("0.1000");
+    expect(await reserveCost(handle.db, ctx, reservation(run.id, "just-over", 0.1001))).toMatchObject({ ok: false, scope: "run" });
+  });
+
+  it("refuses a replayed reservation once its run has stopped", async () => {
+    const ctx = await makeTenant(handle);
+    const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 1 });
+    expect(await reserveCost(handle.db, ctx, reservation(run.id, "early"))).toMatchObject({ ok: true });
+    await finishRun(handle.db, ctx, run.id, "halted", "stopped by another workflow");
+    expect(await reserveCost(handle.db, ctx, reservation(run.id, "early"))).toMatchObject({ ok: false, scope: "run_not_running" });
+  });
+
+  it("uses one spelling of a tenant id, so both spellings share one cost lock", async () => {
+    const ctx = await makeTenant(handle);
+    const upper = tenantContext(ctx.tenantId.toUpperCase(), ctx.actor);
+    expect(upper.tenantId).toBe(ctx.tenantId);
+    const run = await startRun(handle.db, upper, { kind: "test", agent: "test-agent", costCapUsd: 1 });
+    expect(await reserveCost(handle.db, ctx, reservation(run.id.toUpperCase(), "upper-run"))).toMatchObject({ ok: true });
+    expect(await reserveCost(handle.db, ctx, reservation(run.id, "upper-run"))).toMatchObject({ ok: true, replayed: true });
+    // A hand-built context with another spelling is refused instead of taking a different lock.
+    await expect(startRun(handle.db, { ...ctx, tenantId: ctx.tenantId.toUpperCase() }, { kind: "test", agent: "test-agent", costCapUsd: 1 })).rejects.toBeInstanceOf(
+      TenantRequiredError,
+    );
   });
 
   it("rejects an event that names another tenant's run", async () => {

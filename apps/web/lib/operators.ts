@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Auth } from "./auth";
 
 /**
@@ -10,6 +11,8 @@ export async function createOperatorAccount(
 ) {
   const context = await auth.$context;
   const email = input.email.trim().toLowerCase();
+  // Better Auth's sign-in rejects a malformed address, so an account created with one could never sign in.
+  if (!z.string().email().safeParse(email).success) throw new Error(`Not a valid email address: ${input.email}`);
   if (input.password.length < 12) throw new Error("The password must be at least 12 characters");
   if (input.password.length > 128) throw new Error("The password must be at most 128 characters");
   if (await context.internalAdapter.findUserByEmail(email)) throw new Error(`An operator with email ${email} already exists`);

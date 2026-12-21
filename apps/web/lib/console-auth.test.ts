@@ -129,3 +129,13 @@ describe("msf WI-05-T01: unauthenticated requests are refused", () => {
     expect(guardRequest(new NextRequest(`${origin}/api/health`)).headers.get("x-middleware-next")).toBe("1");
   });
 });
+
+describe("msf WI-05-T01: operator accounts", () => {
+  it("refuses to create an operator with a malformed email", async () => {
+    const { auth } = await import("./auth");
+    const { createOperatorAccount } = await import("./operators");
+    await expect(
+      createOperatorAccount(auth(), { email: "not-an-email", name: "Bad Address", password: "a-long-enough-password", role: "operator" }),
+    ).rejects.toThrow(/Not a valid email/);
+  });
+});

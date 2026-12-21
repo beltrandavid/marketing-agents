@@ -100,6 +100,19 @@ describe("msf WI-03-T02: contracts round-trip and reject bad references", () => 
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
+  it("accepts ids in either letter case and keeps versions inside the database range", async () => {
+    const saved = await saveContract(handle.db, ctx, {
+      kind: "audience_spec",
+      data: audienceSpec({ businessProfileId: profileId.toUpperCase(), offerIds: [offerId.toUpperCase()] }),
+    });
+    expect((await approveContract(handle.db, ctx, saved.contractId.toUpperCase(), 1)).contractId).toBe(saved.contractId);
+    const envelope = JSON.parse(await exportContract(handle.db, ctx, saved.contractId)) as Record<string, unknown>;
+    const other = await makeTenant(handle);
+    await expect(importContract(handle.db, other, JSON.stringify({ ...envelope, version: 2_147_483_648 }))).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+  });
+
   it("versions every save, refuses stale edits, and approves only the latest version", async () => {
     const first = await saveContract(handle.db, ctx, { kind: "audience_spec", data: audienceSpec() });
     const second = await saveContract(handle.db, ctx, {

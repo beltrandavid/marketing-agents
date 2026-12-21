@@ -139,6 +139,14 @@ describe("msf WI-04-T03: failure handling", () => {
     expect(failures[0]!.payload).toMatchObject({ error: "plain string failure" });
   });
 
+  it("marks the run failed when the tool is not registered", async () => {
+    const ctx = await makeTenant(handle);
+    const run = await newRun(ctx);
+    const result = await meteredRun({ ...base(ctx, run.id), tool: "fake.missing", inputs: [1] });
+    expect(result).toMatchObject({ status: "failed" });
+    expect((await getRun(handle.db, ctx, run.id)).status).toBe("failed");
+  });
+
   it("does not call a provider again after an interrupted attempt it cannot deduplicate", async () => {
     const ctx = await makeTenant(handle);
     const run = await newRun(ctx);
