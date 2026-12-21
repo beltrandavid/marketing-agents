@@ -142,6 +142,25 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
     expect(updated.id).toBe(target.id);
   });
 
+  it("does not merge two businesses that share a social-platform host", async () => {
+    const ctx = await makeTenant(handle);
+    const alpha = await writeOrganization(handle.db, ctx, {
+      fields: sourced("https://www.facebook.com/alphaphoto", { name: "Alpha Photo", website: "https://www.facebook.com/alphaphoto" }),
+    });
+    const beta = await writeOrganization(handle.db, ctx, {
+      fields: sourced("https://www.facebook.com/betaflowers", { name: "Beta Flowers", website: "https://www.facebook.com/betaflowers" }),
+    });
+    expect([alpha.outcome, beta.outcome]).toEqual(["created", "created"]);
+    expect((await listOrganizations(handle.db, ctx)).map((row) => row.normalizedDomain)).toEqual([null, null]);
+  });
+
+  it("lets only an operator record operator-entered values", async () => {
+    const ctx = await makeTenant(handle);
+    await expect(
+      writeOrganization(handle.db, ctx, { fields: [{ field: "name", value: "Claimed By Agent", provenance: { origin: "operator" } }] }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
   it("rejects a contact value that normalizes to nothing", async () => {
     const { ctx } = await harborTenant();
     const target = (await listOrganizations(handle.db, ctx))[0]!;

@@ -37,7 +37,7 @@ export function loadRuntimeConfig(env: Record<string, string | undefined>): Runt
 /** Server-only configuration for the operator console. */
 export const consoleConfigSchema = runtimeConfigSchema.pick({ DATABASE_URL: true }).extend({
   BETTER_AUTH_SECRET: z.string().min(32, "BETTER_AUTH_SECRET must be at least 32 characters"),
-  /** The console's public origin, such as https://console.example.com. Defaults to localhost in development. */
+  /** The console's public origin, such as https://console.example.com. Required in production; defaults to localhost otherwise. */
   BETTER_AUTH_URL: z.string().url().optional(),
 });
 
@@ -49,6 +49,10 @@ export function loadConsoleConfig(env: Record<string, string | undefined>): Cons
   const parsed = consoleConfigSchema.safeParse(cleaned);
   if (!parsed.success) {
     throw new ConfigError(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`));
+  }
+  // The localhost default is for development only; in production sign-in needs the real origin.
+  if (env.NODE_ENV === "production" && !parsed.data.BETTER_AUTH_URL) {
+    throw new ConfigError(["BETTER_AUTH_URL: Set the console's public origin in production"]);
   }
   return parsed.data;
 }

@@ -49,6 +49,43 @@ export function normalizeDomain(input: string): string | null {
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) ? host : null;
 }
 
+/**
+ * Hosts where many businesses have pages under one domain (facebook.com/alpha, yelp.com/biz/beta).
+ * Such a host names the platform, not the business, so it must not serve as an identity key.
+ */
+const SHARED_PLATFORM_HOSTS = [
+  "facebook.com",
+  "fb.com",
+  "instagram.com",
+  "linkedin.com",
+  "x.com",
+  "twitter.com",
+  "tiktok.com",
+  "youtube.com",
+  "pinterest.com",
+  "threads.net",
+  "yelp.com",
+  "google.com",
+  "g.page",
+  "goo.gl",
+  "linktr.ee",
+  "etsy.com",
+  "nextdoor.com",
+  "thumbtack.com",
+  "houzz.com",
+  "angi.com",
+  "bbb.org",
+  "theknot.com",
+  "weddingwire.com",
+  "zola.com",
+  "tripadvisor.com",
+];
+
+export function isSharedPlatformHost(host: string): boolean {
+  const normalized = host.toLowerCase().replace(/\.$/, "");
+  return SHARED_PLATFORM_HOSTS.some((platform) => normalized === platform || normalized.endsWith(`.${platform}`));
+}
+
 /** Lowercase, accent-free, punctuation-free name with trailing legal forms removed, for review matching only. */
 export function normalizeOrganizationName(name: string): string {
   return name

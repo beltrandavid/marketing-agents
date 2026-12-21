@@ -1,5 +1,6 @@
 import {
   normalizeContactValue,
+  isSharedPlatformHost,
   normalizeDomain,
   normalizeOrganizationName,
   sourcedFieldSchema,
@@ -26,9 +27,21 @@ type EntityType = "organization" | "person" | "contact_point" | "lead";
 
 const fieldsSchema = z.array(sourcedFieldSchema).min(1, "Every write carries at least one sourced field");
 
-function parseFields(fields: unknown, required: string[]): SourcedField[] {
+/** Operator provenance means a person entered the value, so only an operator may claim it. */
+function assertProvenanceAllowed(ctx: TenantContext, fields: SourcedField[]): void {
+  if (ctx.actor.kind === "operator") return;
+  const claimed = fields.findIndex((field) => field.provenance.origin === "operator");
+  if (claimed >= 0) {
+    throw new ValidationError([
+      { path: `fields.${claimed}.provenance.origin`, message: "Only an operator can record operator-entered values" },
+    ]);
+  }
+}
+
+function parseFields(ctx: TenantContext, fields: unknown, required: string[]): SourcedField[] {
   const parsed = fieldsSchema.safeParse(fields);
   if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error, "fields"));
+  assertProvenanceAllowed(ctx, parsed.data);
   const missing = required.filter((name) => fieldValue(parsed.data, name) === undefined);
   if (missing.length > 0) {
     throw new ValidationError(
@@ -50,6 +63,7 @@ async function insertProvenance(
   entityId: string,
   fields: SourcedField[],
 ): Promise<void> {
+  assertProvenanceAllowed(ctx, fields);
   await tx.insert(fieldProvenance).values(
     fields.map((field) => {
       const p = field.provenance;
@@ -108,10 +122,13 @@ type IdentityKeys = Pick<OrganizationIdentity, "normalizedDomain" | "registryId"
 
 function identityKeys(fields: SourcedField[]): IdentityKeys {
   const domainInput = fieldValue(fields, "domain") ?? fieldValue(fields, "website");
-  const normalizedDomain = domainInput ? normalizeDomain(domainInput) : null;
-  if (domainInput && !normalizedDomain) {
+  const domain = domainInput ? normalizeDomain(domainInput) : null;
+  if (domainInput && !domain) {
     throw new ValidationError([{ path: "fields.domain", message: "Not a domain or website address" }]);
   }
+  // A page on a shared platform (facebook.com/alpha) does not identify one business, so its host
+  // is kept as a field value but never used as a merge key.
+  const normalizedDomain = domain && !isSharedPlatformHost(domain) ? domain : null;
   return { normalizedDomain, registryId: fieldValue(fields, "registryId") ?? null, placeId: fieldValue(fields, "placeId") ?? null };
 }
 
@@ -135,7 +152,7 @@ export async function writeOrganization(
   input: { fields: unknown },
 ): Promise<OrganizationWriteResult> {
   requireTenant(ctx, "writeOrganization");
-  const fields = parseFields(input.fields, ["name"]);
+  const fields = parseFields(ctx, input.fields, ["name"]);
   const identity = organizationIdentity(fields);
   return db.transaction(async (tx) => {
     await lockOrganizations(tx, ctx.tenantId);
@@ -242,7 +259,7 @@ export async function addOrganizationFields(
 ): Promise<OrganizationRow> {
   requireTenant(ctx, "addOrganizationFields");
   id = id.toLowerCase();
-  const fields = parseFields(input.fields, []);
+  const fields = parseFields(ctx, input.fields, []);
   await getOrganization(db, ctx, id);
   return db.transaction(async (tx) => {
     await lockOrganizations(tx, ctx.tenantId);
@@ -297,7 +314,7 @@ export async function resolveOrganizationReview(
   if (decision.action === "merge" && !item.matchedIds.includes(decision.organizationId)) {
     throw new ValidationError([{ path: "organizationId", message: "Merge only into one of the matched organizations" }]);
   }
-  const fields = parseFields(reviveDates((item.candidate as { fields: unknown }).fields), ["name"]);
+  const fields = parseFields(ctx, reviveDates((item.candidate as { fields: unknown }).fields), ["name"]);
   return db.transaction(async (tx) => {
     await lockOrganizations(tx, ctx.tenantId);
     // Re-read under the lock, so two operators cannot both resolve the same item.
@@ -414,7 +431,7 @@ export async function createPerson(
   input: { organizationId?: string; fields: unknown },
 ): Promise<PersonRow> {
   requireTenant(ctx, "createPerson");
-  const fields = parseFields(input.fields, ["fullName"]);
+  const fields = parseFields(ctx, input.fields, ["fullName"]);
   if (input.organizationId) await getOrganization(db, ctx, input.organizationId);
   return db.transaction(async (tx) => {
     const [row] = await tx

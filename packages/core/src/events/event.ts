@@ -32,8 +32,16 @@ export const eventInputSchema = z
     type: eventTypeSchema,
     subjectType: z.string().min(1).optional(),
     subjectId: z.string().min(1).optional(),
-    campaignId: z.string().uuid().optional(),
-    runId: z.string().uuid().optional(),
+    campaignId: z
+      .string()
+      .uuid()
+      .transform((id) => id.toLowerCase())
+      .optional(),
+    runId: z
+      .string()
+      .uuid()
+      .transform((id) => id.toLowerCase())
+      .optional(),
     payload: z.record(z.unknown()).default({}),
     occurredAt: z.date().optional(),
   })

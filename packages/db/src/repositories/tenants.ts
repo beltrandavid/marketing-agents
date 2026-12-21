@@ -5,7 +5,7 @@ import type { Database, Queryable } from "../client";
 import { ValidationError } from "../errors";
 import { tenants } from "../schema";
 import { requireTenant, tenantContext, type TenantContext } from "../tenant-context";
-import { capUnits, fromUnits } from "./costs";
+import { capUnits, fromUnits, lockTenantCosts } from "./costs";
 import { recordEvent } from "./events";
 
 export const newTenantSchema = z
@@ -77,6 +77,8 @@ export async function findTenantBySlug(db: Queryable, slug: string): Promise<Ten
 export async function setKillSwitch(db: Database, ctx: TenantContext, on: boolean): Promise<void> {
   requireTenant(ctx, "setKillSwitch");
   await db.transaction(async (tx) => {
+    // The same lock as reserveCost, so a reservation either sees the switch or commits before it.
+    await lockTenantCosts(tx, ctx.tenantId);
     await tx
       .update(tenants)
       .set({ killSwitch: on, updatedAt: sql`now()`, version: sql`${tenants.version} + 1` })

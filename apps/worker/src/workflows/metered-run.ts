@@ -2,6 +2,7 @@ import { DBOS } from "@dbos-inc/dbos-sdk";
 import type { Actor } from "@marketing-agents/core";
 import {
   appendRunResult,
+  callGate,
   finishRun,
   getRun,
   recordEvent,
@@ -42,7 +43,21 @@ export type MeteredRunResult =
 
 type CallOutcome =
   | { ok: true; output: unknown; costUsd: number }
-  | { ok: false; error: string };
+  | { ok: false; error: string }
+  /** Not called: the kill switch was engaged or the run stopped after the reservation. */
+  | { ok: false; stopped: "kill_switch" | "run_not_running"; mayHaveCharged: boolean };
+
+/** Retry a short database action inside a step, for brief connection drops. */
+async function withRetries<T>(action: () => Promise<T>, attempts = 5): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await action();
+    } catch (error) {
+      if (attempt >= attempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 200 * 2 ** attempt));
+    }
+  }
+}
 
 function errorText(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).slice(0, 500);
@@ -130,7 +145,8 @@ async function meteredRunWorkflow(
             idempotencyKey,
             description: `${tool.name} call ${index}`,
           }),
-        { name: `reserve-${index}` },
+        // Safe to retry: the same idempotency key replays the first reservation.
+        { name: `reserve-${index}`, retriesAllowed: true, maxAttempts: 5, intervalSeconds: 1, backoffRate: 2 },
       );
       if (!reservation.ok) {
         await DBOS.runStep(
@@ -149,13 +165,12 @@ async function meteredRunWorkflow(
         return { status: "capped", calls, scope: reservation.scope };
       }
 
-      // The call step only wraps the tool, so a failure here is the tool's own failure.
+      // The call step is not retried by DBOS, since a retry could pay the provider twice. Its short
+      // database actions retry in place; a tool error is returned as a value, not thrown.
       const outcome: CallOutcome = await DBOS.runStep(
         async (): Promise<CallOutcome> => {
-          const retried = await markCallStarted(
-            ctx,
-            input.runId,
-            idempotencyKey,
+          const retried = await withRetries(() =>
+            markCallStarted(ctx, input.runId, idempotencyKey),
           );
           if (retried && !tool.providerDeduplicates) {
             // The provider may have charged already and would not recognise the key; calling again
@@ -165,6 +180,14 @@ async function meteredRunWorkflow(
               error:
                 "An earlier attempt of this call may have been charged; not retried",
             };
+          }
+          // Checked again right before the provider: the switch may have been engaged, or the run
+          // stopped, since the reservation (for example while this worker was down).
+          const gate = await withRetries(() =>
+            callGate(workerDatabase().db, ctx, input.runId),
+          );
+          if (!gate.open) {
+            return { ok: false, stopped: gate.scope, mayHaveCharged: retried };
           }
           try {
             const { output, costUsd } = await tool.call(toolInput, {
@@ -195,6 +218,13 @@ async function meteredRunWorkflow(
               output: outcome.output,
             });
             return settled.overrunUsd;
+          } else if ("stopped" in outcome) {
+            // Never called, so nothing was spent: release the reservation. An earlier attempt that
+            // may have reached the provider keeps its reservation as spent.
+            if (!outcome.mayHaveCharged) {
+              await settleCost(workerDatabase().db, ctx, reservation.reservationId, 0);
+            }
+            return null;
           } else {
             // A failed call may still have been billed, so its reservation stays as spent.
             await recordEvent(workerDatabase().db, ctx, {
@@ -213,6 +243,15 @@ async function meteredRunWorkflow(
           backoffRate: 2,
         },
       );
+
+      if (!outcome.ok && "stopped" in outcome) {
+        const scope = outcome.stopped;
+        await DBOS.runStep(
+          () => finishRun(workerDatabase().db, ctx, input.runId, "capped", scope),
+          { name: "finish-stopped" },
+        );
+        return { status: "capped", calls, scope };
+      }
 
       if (outcome.ok) {
         calls += 1;

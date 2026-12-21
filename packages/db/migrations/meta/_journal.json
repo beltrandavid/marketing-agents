@@ -29,6 +29,13 @@
       "when": 1797807500448,
       "tag": "0003_run_links_and_cost_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797837057940,
+      "tag": "0004_tenant_scoped_links",
+      "breakpoints": true
     }
   ]
 }

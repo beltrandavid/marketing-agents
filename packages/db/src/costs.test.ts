@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DatabaseHandle } from "./client";
 import { ValidationError, VersionConflictError } from "./errors";
-import { capUnits, chargeUnits, finishRun, reserveCost, runSpendUsd, settleCost, startRun } from "./repositories/costs";
+import { callGate, capUnits, chargeUnits, finishRun, reserveCost, runSpendUsd, settleCost, startRun } from "./repositories/costs";
+import { saveContract } from "./repositories/contracts";
+import { costEntries } from "./schema";
 import { listEvents, recordEvent } from "./repositories/events";
 import { setKillSwitch } from "./repositories/tenants";
 import { TenantRequiredError } from "./errors";
@@ -111,6 +113,48 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
     await expect(startRun(handle.db, { ...ctx, tenantId: ctx.tenantId.toUpperCase() }, { kind: "test", agent: "test-agent", costCapUsd: 1 })).rejects.toBeInstanceOf(
       TenantRequiredError,
     );
+  });
+
+  it("closes the call gate once the kill switch is on or the run has stopped", async () => {
+    const ctx = await makeTenant(handle);
+    const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 1 });
+    expect(await callGate(handle.db, ctx, run.id)).toEqual({ open: true });
+    await setKillSwitch(handle.db, ctx, true);
+    expect(await callGate(handle.db, ctx, run.id)).toEqual({ open: false, scope: "kill_switch" });
+    await setKillSwitch(handle.db, ctx, false);
+    await finishRun(handle.db, ctx, run.id, "halted", "test");
+    expect(await callGate(handle.db, ctx, run.id)).toEqual({ open: false, scope: "run_not_running" });
+  });
+
+  it("rejects a settlement row that points at another tenant's reservation", async () => {
+    const a = await makeTenant(handle);
+    const b = await makeTenant(handle);
+    const runA = await startRun(handle.db, a, { kind: "test", agent: "test-agent", costCapUsd: 1 });
+    const booked = await reserveCost(handle.db, a, reservation(runA.id, "cross"));
+    if (!booked.ok) throw new Error("setup");
+    await expect(
+      handle.db.insert(costEntries).values({
+        tenantId: b.tenantId,
+        agent: "test-agent",
+        category: "model",
+        entryType: "adjustment",
+        amountUsd: "-0.1000",
+        reservationId: booked.reservationId,
+        idempotencyKey: "cross:settle",
+        description: "forged",
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("links an event only to a campaign of the same tenant", async () => {
+    const a = await makeTenant(handle);
+    const b = await makeTenant(handle);
+    const profile = await saveContract(handle.db, b, {
+      kind: "business_profile",
+      data: { name: "Campaign Test Co", businessModel: "b2b", jurisdictions: ["US-CA"] },
+    });
+    await expect(recordEvent(handle.db, a, { type: "test.linked", campaignId: profile.contractId })).rejects.toBeInstanceOf(ValidationError);
+    await expect(recordEvent(handle.db, b, { type: "test.linked", campaignId: profile.contractId })).rejects.toBeInstanceOf(ValidationError);
   });
 
   it("rejects an event that names another tenant's run", async () => {

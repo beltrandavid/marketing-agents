@@ -404,6 +404,12 @@ export const events = pgTable(
     index("events_type_idx").on(t.tenantId, t.type, t.recordedAt),
     index("events_run_idx").on(t.tenantId, t.runId),
     foreignKey({ name: "events_run_id_fk", columns: [t.tenantId, t.runId], foreignColumns: [runs.tenantId, runs.id] }),
+    // A campaign link names a contract of the event's own tenant; recordEvent also checks its kind.
+    foreignKey({
+      name: "events_campaign_id_fk",
+      columns: [t.tenantId, t.campaignId],
+      foreignColumns: [contracts.tenantId, contracts.contractId],
+    }),
     check("events_type_shape", sql`${t.type} ~ '^[a-z][a-z_]*\\.[a-z][a-z_]*$'`),
   ],
 );
@@ -431,6 +437,13 @@ export const costEntries = pgTable(
     // The platform-wide data-vendor sum runs under a global lock, so it must not scan other categories.
     index("cost_entries_vendor_month_idx").on(t.recordedAt).where(sql`${t.category} = 'data_vendor'`),
     uniqueIndex("cost_entries_one_settlement").on(t.tenantId, t.reservationId).where(sql`${t.entryType} = 'adjustment'`),
+    unique("cost_entries_tenant_id_id_key").on(t.tenantId, t.id),
+    // An adjustment settles a reservation of its own tenant.
+    foreignKey({
+      name: "cost_entries_reservation_id_fk",
+      columns: [t.tenantId, t.reservationId],
+      foreignColumns: [t.tenantId, t.id],
+    }),
     foreignKey({ name: "cost_entries_run_id_fk", columns: [t.tenantId, t.runId], foreignColumns: [runs.tenantId, runs.id] }),
     check("cost_entries_reservation_positive", sql`${t.entryType} <> 'reservation' OR ${t.amountUsd} >= 0`),
     check("cost_entries_adjustment_link", sql`${t.entryType} <> 'adjustment' OR ${t.reservationId} IS NOT NULL`),

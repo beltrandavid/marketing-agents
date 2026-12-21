@@ -139,3 +139,12 @@ describe("msf WI-05-T01: operator accounts", () => {
     ).rejects.toThrow(/Not a valid email/);
   });
 });
+
+describe("msf WI-05-T01: console configuration", () => {
+  it("requires the public origin in production", async () => {
+    const { loadConsoleConfig } = await import("@marketing-agents/core");
+    const base = { DATABASE_URL: "postgres://u:p@localhost:5432/db", BETTER_AUTH_SECRET: "x".repeat(32) };
+    expect(() => loadConsoleConfig({ ...base, NODE_ENV: "production" })).toThrow(/BETTER_AUTH_URL/);
+    expect(loadConsoleConfig({ ...base, NODE_ENV: "development" }).BETTER_AUTH_URL).toBeUndefined();
+  });
+});

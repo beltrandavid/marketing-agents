@@ -38,7 +38,10 @@ export default async function ContractPage({ params }: { params: Promise<{ tenan
             <button type="submit">Approve version {contract.version}</button>
           </form>
         )}
-        <a href={`/api/tenants/${tenant.id}/contracts/${contract.contractId}/export`}>Export JSON</a>
+        {/* Export the version shown, not whatever is latest when the link is clicked. */}
+        <a href={`/api/tenants/${tenant.id}/contracts/${contract.contractId}/export?version=${contract.version}`}>
+          Export version {contract.version} as JSON
+        </a>
       </div>
       <h2>Edit</h2>
       <p className="muted">Saving creates a new version, which needs approval again.</p>

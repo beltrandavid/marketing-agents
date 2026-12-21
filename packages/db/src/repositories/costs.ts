@@ -81,13 +81,22 @@ const usdSchema = z.number().nonnegative().finite();
  * reservation it settles, so a reservation made in one month and settled in the next cannot free
  * budget in the second month.
  */
-async function monthSpendUnits(db: Queryable, filter: SQL): Promise<bigint> {
+async function monthSpendUnits(db: Queryable, filter: SQL, at: string): Promise<bigint> {
+  // The e.recorded_at bound is implied (an adjustment is recorded after its reservation) but lets
+  // the recorded_at indexes skip earlier months.
   const result = await db.execute<{ total: string }>(sql`
     SELECT coalesce(sum(e.amount_usd), 0)::text AS total
     FROM cost_entries e
-    LEFT JOIN cost_entries r ON r.id = e.reservation_id
-    WHERE ${filter} AND coalesce(r.recorded_at, e.recorded_at) >= date_trunc('month', now())`);
+    LEFT JOIN cost_entries r ON r.tenant_id = e.tenant_id AND r.id = e.reservation_id
+    WHERE ${filter}
+      AND e.recorded_at >= date_trunc('month', ${at}::timestamptz)
+      AND coalesce(r.recorded_at, e.recorded_at) >= date_trunc('month', ${at}::timestamptz)`);
   return toUnits(result.rows[0]!.total);
+}
+
+/** The tenant's cost lock. Reservations, call gates and kill-switch changes all take it. */
+export async function lockTenantCosts(tx: Queryable, tenantId: string): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`costs:tenant:${tenantId}`}))`);
 }
 
 export async function startRun(
@@ -245,7 +254,11 @@ export async function reserveCost(
     if (request.category === "data_vendor") {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('costs:platform:data_vendor'))`);
     }
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`costs:tenant:${ctx.tenantId}`}))`);
+    await lockTenantCosts(tx, ctx.tenantId);
+    // Budget time is read after the locks, so a reservation that waited across month-end is
+    // checked and recorded in the month it is granted.
+    const clock = await tx.execute<{ at: string }>(sql`SELECT clock_timestamp()::text AS at`);
+    const budgetAt = clock.rows[0]!.at;
     const [run] = await tx
       .select()
       .from(runs)
@@ -311,14 +324,14 @@ export async function reserveCost(
     if (runTotal + amount > runCap) return refuseAt("run", runCap, runTotal);
 
     if (tenant?.cap !== null && tenant?.cap !== undefined) {
-      const monthTotal = await monthSpendUnits(tx, sql`e.tenant_id = ${ctx.tenantId}`);
+      const monthTotal = await monthSpendUnits(tx, sql`e.tenant_id = ${ctx.tenantId}`, budgetAt);
       const tenantCap = toUnits(tenant.cap);
       if (monthTotal + amount > tenantCap) return refuseAt("tenant_month", tenantCap, monthTotal);
     }
 
     if (request.category === "data_vendor") {
       // The one aggregate that spans tenants: a platform-wide sum, returning no tenant's records.
-      const platformTotal = await monthSpendUnits(tx, sql`e.category = 'data_vendor'`);
+      const platformTotal = await monthSpendUnits(tx, sql`e.category = 'data_vendor'`, budgetAt);
       if (platformTotal + amount > vendorCap) return refuseAt("platform_data_vendor_month", vendorCap, platformTotal);
     }
 
@@ -333,6 +346,7 @@ export async function reserveCost(
         amountUsd: fromUnits(amount),
         idempotencyKey: request.idempotencyKey,
         description: request.description,
+        recordedAt: sql`${budgetAt}::timestamptz`,
       })
       .returning({ id: costEntries.id });
     await recordEvent(tx, ctx, {
@@ -444,9 +458,37 @@ export async function monthlyCostSummary(db: Queryable, ctx: TenantContext) {
   const result = await db.execute<{ agent: string; category: string; totalUsd: string }>(sql`
     SELECT e.agent, e.category, sum(e.amount_usd)::numeric(12,4)::text AS "totalUsd"
     FROM cost_entries e
-    LEFT JOIN cost_entries r ON r.id = e.reservation_id
-    WHERE e.tenant_id = ${ctx.tenantId} AND coalesce(r.recorded_at, e.recorded_at) >= date_trunc('month', now())
+    LEFT JOIN cost_entries r ON r.tenant_id = e.tenant_id AND r.id = e.reservation_id
+    WHERE e.tenant_id = ${ctx.tenantId}
+      AND e.recorded_at >= date_trunc('month', now())
+      AND coalesce(r.recorded_at, e.recorded_at) >= date_trunc('month', now())
     GROUP BY e.agent, e.category
     ORDER BY e.agent, e.category`);
   return result.rows;
+}
+
+/**
+ * Whether a reserved call may still start: the tenant's kill switch is off and the run has not
+ * been halted or failed. Checked right before the provider is called, under the tenant cost lock, so a switch
+ * engaged after the reservation (for example while a worker was down) still stops the call.
+ */
+export async function callGate(
+  db: Database,
+  ctx: TenantContext,
+  runId: string,
+): Promise<{ open: true } | { open: false; scope: "kill_switch" | "run_not_running" }> {
+  requireTenant(ctx, "callGate");
+  return db.transaction(async (tx) => {
+    await lockTenantCosts(tx, ctx.tenantId);
+    const [tenant] = await tx.select({ killSwitch: tenants.killSwitch }).from(tenants).where(eq(tenants.id, ctx.tenantId));
+    if (tenant?.killSwitch) return { open: false, scope: "kill_switch" };
+    const [run] = await tx
+      .select({ status: runs.status })
+      .from(runs)
+      .where(and(eq(runs.tenantId, ctx.tenantId), eq(runs.id, runId.toLowerCase())));
+    // A halt or failure stops calls already reserved. A cap does not: those reservations fit
+    // within the cap, and a completed shared run may still have reserved calls in flight.
+    if (!run || run.status === "halted" || run.status === "failed") return { open: false, scope: "run_not_running" };
+    return { open: true };
+  });
 }
