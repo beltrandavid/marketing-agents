@@ -91,7 +91,10 @@ export function formValuesFromData(kind: ContractKind, data: Record<string, unkn
         values[field.name] = (value as string[]).map(String);
         break;
       case "reference":
-        values[field.name] = field.control.many ? (value as string[]).map(String) : String(value);
+        // Lowercase so an imported id in capitals still matches its option (option values are lowercase).
+        values[field.name] = field.control.many
+          ? (value as string[]).map((id) => String(id).toLowerCase())
+          : String(value).toLowerCase();
         break;
       case "lines":
         values[field.name] = (value as string[]).join("\n");

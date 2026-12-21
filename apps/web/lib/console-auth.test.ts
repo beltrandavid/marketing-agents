@@ -148,3 +148,11 @@ describe("msf WI-05-T01: console configuration", () => {
     expect(loadConsoleConfig({ ...base, NODE_ENV: "development" }).BETTER_AUTH_URL).toBeUndefined();
   });
 });
+
+describe("msf WI-05-T01: only admins change the kill switch", () => {
+  it("refuses an operator and allows an admin", async () => {
+    const { assertCanChangeKillSwitch, AdminRequiredError } = await import("./roles");
+    expect(() => assertCanChangeKillSwitch({ role: "operator" })).toThrow(AdminRequiredError);
+    expect(() => assertCanChangeKillSwitch({ role: "admin" })).not.toThrow();
+  });
+});

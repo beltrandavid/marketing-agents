@@ -1,5 +1,5 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
-import { appendRunResult, getRun, listEvents, recordEvent, reserveCost, runSpendUsd, startRun, type DatabaseHandle, type TenantContext } from "@marketing-agents/db";
+import { appendRunResult, getRun, listEvents, recordEvent, reserveCost, runSpendUsd, settleCost, startRun, type DatabaseHandle, type TenantContext } from "@marketing-agents/db";
 import { makeTenant, openTestDatabase, testAgent } from "@marketing-agents/db/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inject } from "vitest";
@@ -217,5 +217,9 @@ describe("msf WI-04-T04: concurrent calls cannot overspend the cost cap", () => 
     expect(b).toMatchObject({ status: "capped", scope: "platform_data_vendor_month" });
     const capEvents = await listEvents(handle.db, second, { type: "cost.cap_reached", runId: runB.id });
     expect(capEvents[0]!.payload).toMatchObject({ scope: "platform_data_vendor_month", capUsd: "100.0000" });
+
+    // Release the filler, so a rerun in the same database (watch mode) still has budget to use.
+    if (!booked.ok) throw new Error("setup");
+    await settleCost(handle.db, filler, booked.reservationId, 0);
   });
 });

@@ -73,6 +73,20 @@ async function markCallStarted(
   runId: string,
   callId: string,
 ): Promise<boolean> {
+  return !(await recordEventOnce(ctx, runId, "tool.called", callId, {}));
+}
+
+/**
+ * Write a run event once per call: a retried step that already wrote it (its acknowledgement was
+ * lost) does not add a second copy. Returns whether this attempt wrote it.
+ */
+async function recordEventOnce(
+  ctx: ReturnType<typeof tenantContext>,
+  runId: string,
+  type: string,
+  callId: string,
+  payload: Record<string, unknown>,
+): Promise<boolean> {
   const { db } = workerDatabase();
   const earlier = await db
     .select({ id: events.id })
@@ -81,19 +95,18 @@ async function markCallStarted(
       and(
         eq(events.tenantId, ctx.tenantId),
         eq(events.runId, runId),
-        eq(events.type, "tool.called"),
+        eq(events.type, type),
         sql`${events.payload}->>'callId' = ${callId}`,
       ),
     )
     .limit(1);
-  if (earlier.length > 0) return true;
-  await recordEvent(db, ctx, {
-    type: "tool.called",
-    runId,
-    payload: { callId },
-  });
-  return false;
+  if (earlier.length > 0) return false;
+  await recordEvent(db, ctx, { type, runId, payload: { ...payload, callId } });
+  return true;
 }
+
+/** Step options for finishing a run: finishRun is idempotent, so database errors are retried. */
+const finishStep = (name: string) => ({ name, retriesAllowed: true, maxAttempts: 10, intervalSeconds: 2, backoffRate: 2 });
 
 async function meteredRunWorkflow(
   input: MeteredRunInput,
@@ -158,9 +171,7 @@ async function meteredRunWorkflow(
               "capped",
               reservation.scope,
             ),
-          {
-            name: "finish-capped",
-          },
+          finishStep("finish-capped"),
         );
         return { status: "capped", calls, scope: reservation.scope };
       }
@@ -227,10 +238,10 @@ async function meteredRunWorkflow(
             return null;
           } else {
             // A failed call may still have been billed, so its reservation stays as spent.
-            await recordEvent(workerDatabase().db, ctx, {
-              type: "tool.failed",
-              runId: input.runId,
-              payload: { tool: tool.name, index, error: outcome.error },
+            await recordEventOnce(ctx, input.runId, "tool.failed", idempotencyKey, {
+              tool: tool.name,
+              index,
+              error: outcome.error,
             });
             return null;
           }
@@ -248,7 +259,7 @@ async function meteredRunWorkflow(
         const scope = outcome.stopped;
         await DBOS.runStep(
           () => finishRun(workerDatabase().db, ctx, input.runId, "capped", scope),
-          { name: "finish-stopped" },
+          finishStep("finish-stopped"),
         );
         return { status: "capped", calls, scope };
       }
@@ -267,9 +278,7 @@ async function meteredRunWorkflow(
                 "halted",
                 "cost_overrun",
               ),
-            {
-              name: "finish-overrun",
-            },
+            finishStep("finish-overrun"),
           );
           return { status: "halted", calls, reason: "cost_overrun" };
         }
@@ -279,10 +288,9 @@ async function meteredRunWorkflow(
       if (consecutiveFailures >= threshold) {
         await DBOS.runStep(
           async () => {
-            await recordEvent(workerDatabase().db, ctx, {
-              type: "circuit.opened",
-              runId: input.runId,
-              payload: { tool: tool.name, consecutiveFailures },
+            await recordEventOnce(ctx, input.runId, "circuit.opened", idempotencyKey, {
+              tool: tool.name,
+              consecutiveFailures,
             });
             await finishRun(
               workerDatabase().db,
@@ -292,7 +300,7 @@ async function meteredRunWorkflow(
               "circuit_open",
             );
           },
-          { name: "finish-halted" },
+          finishStep("finish-halted"),
         );
         return { status: "halted", calls, reason: "circuit_open" };
       }
@@ -307,7 +315,7 @@ async function meteredRunWorkflow(
           await finishRun(workerDatabase().db, ctx, input.runId, "completed");
         }
       },
-      { name: "finish-completed" },
+      finishStep("finish-completed"),
     );
     return { status: "completed", calls };
   }

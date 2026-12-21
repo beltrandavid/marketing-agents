@@ -1,4 +1,4 @@
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Queryable } from "../client";
 import { ValidationError, VersionConflictError } from "../errors";
@@ -190,7 +190,17 @@ export async function finishRun(
     const [row] = await tx
       .update(runs)
       .set({ status, stopReason: stopReason ?? null, finishedAt: sql`now()` })
-      .where(and(eq(runs.tenantId, ctx.tenantId), eq(runs.id, runId), eq(runs.status, "running")))
+      // Any stop ends a running run. A halt or failure also supersedes a cap or completion, since
+      // reserved calls may still be in flight there and must stop; nothing overwrites a halt or failure.
+      .where(
+        and(
+          eq(runs.tenantId, ctx.tenantId),
+          eq(runs.id, runId),
+          status === "halted" || status === "failed"
+            ? inArray(runs.status, ["running", "capped", "completed"])
+            : eq(runs.status, "running"),
+        ),
+      )
       .returning();
     if (!row) return getRun(tx, ctx, runId);
     await recordEvent(tx, ctx, {
@@ -255,15 +265,15 @@ export async function reserveCost(
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('costs:platform:data_vendor'))`);
     }
     await lockTenantCosts(tx, ctx.tenantId);
-    // Budget time is read after the locks, so a reservation that waited across month-end is
-    // checked and recorded in the month it is granted.
-    const clock = await tx.execute<{ at: string }>(sql`SELECT clock_timestamp()::text AS at`);
-    const budgetAt = clock.rows[0]!.at;
     const [run] = await tx
       .select()
       .from(runs)
       .where(and(eq(runs.tenantId, ctx.tenantId), eq(runs.id, request.runId)))
       .for("update");
+    // Budget time is read after every lock, the run row included, so a reservation that waited
+    // across month-end is checked and recorded in the month it is granted.
+    const clock = await tx.execute<{ at: string }>(sql`SELECT clock_timestamp()::text AS at`);
+    const budgetAt = clock.rows[0]!.at;
 
     const [tenant] = await tx
       .select({ cap: tenants.monthlyCostCapUsd, killSwitch: tenants.killSwitch })

@@ -8,7 +8,14 @@ import { operatorContext, requireOperator } from "../../../../../../lib/session"
 import { approveContractAction } from "../../actions";
 import { ContractForm } from "../../contract-form";
 
-export default async function ContractPage({ params }: { params: Promise<{ tenantId: string; contractId: string }> }) {
+export default async function ContractPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ tenantId: string; contractId: string }>;
+  searchParams: Promise<{ notApproved?: string }>;
+}) {
+  const { notApproved } = await searchParams;
   const operator = await requireOperator();
   const { tenantId, contractId } = await params;
   const ctx = operatorContext(operator, tenantId);
@@ -32,6 +39,12 @@ export default async function ContractPage({ params }: { params: Promise<{ tenan
           ? `approved ${contract.approvedAt.toISOString().slice(0, 16).replace("T", " ")} UTC`
           : "draft, not approved"}
       </p>
+      {notApproved && /^\d+$/.test(notApproved) && Number(notApproved) !== contract.version ? (
+        <p role="alert" className="error">
+          Version {notApproved} was not approved because someone saved version {contract.version} first. Review this
+          version, then approve it.
+        </p>
+      ) : null}
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
         {contract.approvedAt ? null : (
           <form action={approveContractAction.bind(null, tenant.id, contract.contractId, contract.version)}>

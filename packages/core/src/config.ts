@@ -34,6 +34,11 @@ export function loadRuntimeConfig(env: Record<string, string | undefined>): Runt
   return parsed.data;
 }
 
+/** Whether a string is a well-formed email address (the same check the sign-in endpoint applies). */
+export function isEmailAddress(value: string): boolean {
+  return z.string().email().safeParse(value).success;
+}
+
 /** Server-only configuration for the operator console. */
 export const consoleConfigSchema = runtimeConfigSchema.pick({ DATABASE_URL: true }).extend({
   BETTER_AUTH_SECRET: z.string().min(32, "BETTER_AUTH_SECRET must be at least 32 characters"),

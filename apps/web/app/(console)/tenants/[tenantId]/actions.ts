@@ -14,6 +14,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { db } from "../../../../lib/db";
+import { assertCanChangeKillSwitch } from "../../../../lib/roles";
 import { operatorContext, requireOperator } from "../../../../lib/session";
 
 export interface ContractFormState {
@@ -75,6 +76,9 @@ export async function approveContractAction(tenantId: string, contractId: string
     await approveContract(db(), operatorContext(operator, tenantId), contractId, version);
   } catch (error) {
     if (!(error instanceof VersionConflictError)) handleRefusal(error);
+    // Someone saved a newer version meanwhile: show the latest and say why nothing was approved.
+    revalidatePath(`/tenants/${tenantId}/contracts/${contractId}`);
+    redirect(`/tenants/${tenantId}/contracts/${contractId}?notApproved=${version}`);
   }
   revalidatePath(`/tenants/${tenantId}/contracts/${contractId}`);
   revalidatePath(`/tenants/${tenantId}`);
@@ -110,7 +114,7 @@ export async function importContractAction(tenantId: string, _state: ImportState
 /** Admins only. Engaging the kill switch is recorded as an event. */
 export async function setKillSwitchAction(tenantId: string, on: boolean): Promise<void> {
   const operator = await requireOperator();
-  if (operator.role !== "admin") throw new Error("Only an admin can change the kill switch");
+  assertCanChangeKillSwitch(operator);
   try {
     await setKillSwitch(db(), operatorContext(operator, tenantId), on);
   } catch (error) {

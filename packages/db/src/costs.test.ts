@@ -5,9 +5,9 @@ import { callGate, capUnits, chargeUnits, finishRun, reserveCost, runSpendUsd, s
 import { saveContract } from "./repositories/contracts";
 import { costEntries } from "./schema";
 import { listEvents, recordEvent } from "./repositories/events";
-import { setKillSwitch } from "./repositories/tenants";
+import { createTenant, setKillSwitch } from "./repositories/tenants";
 import { TenantRequiredError } from "./errors";
-import { makeTenant, openTestDatabase } from "./testing";
+import { makeTenant, openTestDatabase, testAgent } from "./testing";
 import { tenantContext } from "./tenant-context";
 
 let handle: DatabaseHandle;
@@ -113,6 +113,24 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
     await expect(startRun(handle.db, { ...ctx, tenantId: ctx.tenantId.toUpperCase() }, { kind: "test", agent: "test-agent", costCapUsd: 1 })).rejects.toBeInstanceOf(
       TenantRequiredError,
     );
+  });
+
+  it("enforces the tenant's monthly cap across runs, categories and concurrent reservations", async () => {
+    const tenant = await createTenant(handle.db, testAgent, { name: "Capped tenant", slug: `capped-${Date.now()}`, monthlyCostCapUsd: 1 });
+    const ctx = tenantContext(tenant.id, testAgent);
+    const first = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 10 });
+    const second = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 10 });
+    expect(await reserveCost(handle.db, ctx, reservation(first.id, "m-1", 0.4))).toMatchObject({ ok: true });
+    expect(
+      await reserveCost(handle.db, ctx, { ...reservation(second.id, "m-2", 0.3), category: "send" }),
+    ).toMatchObject({ ok: true });
+    // 0.3 left: of two simultaneous 0.2 reservations on different runs, exactly one fits.
+    const racing = await Promise.all([
+      reserveCost(handle.db, ctx, reservation(first.id, "m-3", 0.2)),
+      reserveCost(handle.db, ctx, reservation(second.id, "m-4", 0.2)),
+    ]);
+    expect(racing.filter((result) => result.ok)).toHaveLength(1);
+    expect(racing.find((result) => !result.ok)).toMatchObject({ scope: "tenant_month", capUsd: "1.0000", spentUsd: "0.9000" });
   });
 
   it("closes the call gate once the kill switch is on or the run has stopped", async () => {

@@ -1,4 +1,4 @@
-export { ConfigError, consoleConfigSchema, loadConsoleConfig, loadRuntimeConfig, runtimeConfigSchema } from "./config";
+export { ConfigError, consoleConfigSchema, isEmailAddress, loadConsoleConfig, loadRuntimeConfig, runtimeConfigSchema } from "./config";
 export type { ConsoleConfig, RuntimeConfig } from "./config";
 export * from "./contracts/schemas";
 export * from "./contracts/envelope";
