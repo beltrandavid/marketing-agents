@@ -470,6 +470,8 @@ export const contactPointInputSchema = z
     personId: z.string().uuid().optional(),
     channel: z.enum(contactChannels),
     value: z.string().trim().min(1),
+    /** ISO 3166-1 country for reading a phone number written without a country code, such as `US`. */
+    region: z.string().regex(/^[A-Z]{2}$/, "Use a two-letter country code").optional(),
     /** How the route was obtained, for example `published_on_business_site` or `inbound_form`. */
     obtainedVia: z.string().regex(/^[a-z][a-z_]*$/),
     permittedUses: z.array(z.enum(contactPurposes)).min(1),
@@ -496,10 +498,14 @@ export async function writeContactPoint(
   const value = parsed.data;
   if (value.organizationId) await getOrganization(db, ctx, value.organizationId);
   if (value.personId) await getPerson(db, ctx, value.personId);
-  const normalizedValue = normalizeContactValue(value.channel, value.value);
-  if (!/[\p{L}\p{N}]/u.test(normalizedValue)) {
-    // Values like "unknown" for a phone would all collapse to one empty key and share consent history.
-    throw new ValidationError([{ path: "value", message: `That is not a usable ${value.channel} value` }]);
+  const normalizedValue = normalizeContactValue(value.channel, value.value, { region: value.region });
+  // Values like "unknown" for a phone would all collapse to one key and share consent history.
+  if (!normalizedValue || !/[\p{L}\p{N}]/u.test(normalizedValue)) {
+    const hint =
+      value.channel === "phone" && !value.region && !value.value.trim().startsWith("+")
+        ? "; give a country code or a region"
+        : "";
+    throw new ValidationError([{ path: "value", message: `That is not a usable ${value.channel} value${hint}` }]);
   }
   const sourced: SourcedField[] = [{ field: "value", value: value.value, provenance: value.provenance }];
   return db.transaction(async (tx) => {

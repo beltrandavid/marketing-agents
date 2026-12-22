@@ -25,6 +25,19 @@ import { recordEvent } from "./events";
  * and database triggers reject UPDATE, DELETE, and TRUNCATE. A correction is a new record.
  */
 
+/** Clock difference allowed between a writer and this server before a future effectiveAt is refused. */
+export const EFFECTIVE_AT_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * A record states when something already happened, so an effectiveAt in the future is a clock or
+ * time zone slip. Refusing it keeps the evidence honest; canContact never lets a stop wait for it anyway.
+ */
+function refuseFutureEffectiveAt(effectiveAt: Date): void {
+  if (effectiveAt.getTime() > Date.now() + EFFECTIVE_AT_SKEW_MS) {
+    throw new ValidationError([{ path: "effectiveAt", message: "The effective time cannot be in the future" }]);
+  }
+}
+
 export async function recordConsent(
   db: Database,
   ctx: TenantContext,
@@ -34,6 +47,7 @@ export async function recordConsent(
   requireTenant(ctx, "recordConsent");
   const parsed = consentRecordInputSchema.safeParse(input);
   if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error));
+  refuseFutureEffectiveAt(parsed.data.effectiveAt);
   const point = await getContactPoint(db, ctx, contactPointId);
   if (point.channel !== parsed.data.channel) {
     throw new ValidationError([{ path: "channel", message: `This contact point is on ${point.channel}` }]);
@@ -82,6 +96,7 @@ export async function recordSuppression(
   requireTenant(ctx, "recordSuppression");
   const parsed = suppressionInputSchema.safeParse(input);
   if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error));
+  refuseFutureEffectiveAt(parsed.data.effectiveAt);
   const point = await getContactPoint(db, ctx, contactPointId);
   return db.transaction(async (tx) => {
     const [row] = await tx
@@ -131,6 +146,7 @@ export async function loadConsentState(db: Queryable, ctx: TenantContext, contac
       channel: row.channel as ContactChannel,
       reason: row.reason as SuppressionReason,
       effectiveAt: row.effectiveAt,
+      recordedAt: row.recordedAt,
     })),
   };
 }

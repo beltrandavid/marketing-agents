@@ -13,6 +13,7 @@ import {
   writeContactPoint,
   writeOrganization,
 } from "./repositories/entities";
+import { checkContact, recordConsent, recordSuppression } from "./repositories/consent";
 import { externalSource, makeTenant, openTestDatabase } from "./testing";
 import type { TenantContext } from "./tenant-context";
 
@@ -174,6 +175,45 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
         provenance: externalSource("https://reviews.example/"),
       }),
     ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("resolves every spelling of one phone number or address to one contact point, so one opt-out covers them all", async () => {
+    const { ctx } = await harborTenant();
+    const target = (await listOrganizations(handle.db, ctx))[0]!;
+    const write = (channel: "phone" | "email", value: string, region?: string) =>
+      writeContactPoint(handle.db, ctx, {
+        organizationId: target.id,
+        channel,
+        value,
+        region,
+        obtainedVia: "published_on_business_site",
+        permittedUses: ["marketing"],
+        provenance: externalSource("https://reviews.example/"),
+      });
+    const first = await write("phone", "+1 (555) 123-4567");
+    for (const spelling of ["555-123-4567", "1-555-123-4567", "555.123.4567 ext 9"]) {
+      expect(await write("phone", spelling, "US")).toMatchObject({ created: false, contactPoint: { id: first.contactPoint.id } });
+    }
+    await expect(write("phone", "555-123-4567")).rejects.toThrow(/country code or a region/);
+
+    const email = await write("email", "jo@harbor.example");
+    expect(await write("email", "Jo <JO@harbor.example>")).toMatchObject({ created: false, contactPoint: { id: email.contactPoint.id } });
+    await expect(write("email", "not an address")).rejects.toBeInstanceOf(ValidationError);
+
+    const pointId = first.contactPoint.id;
+    await recordConsent(handle.db, ctx, pointId, {
+      action: "grant",
+      basis: "express_consent",
+      purpose: "marketing",
+      channel: "phone",
+      jurisdiction: "US-CA",
+      evidence: { formId: "f1" },
+      effectiveAt: new Date(Date.now() - 60_000),
+    });
+    expect((await checkContact(handle.db, ctx, pointId, "phone", "marketing")).allowed).toBe(true);
+    await recordSuppression(handle.db, ctx, pointId, { reason: "opt_out", evidence: { call: "c1" }, effectiveAt: new Date() });
+    const again = await write("phone", "555.123.4567", "US");
+    expect(await checkContact(handle.db, ctx, again.contactPoint.id, "phone", "marketing")).toMatchObject({ allowed: false, reason: "suppressed" });
   });
 
   it("only links a lead to an audience spec of the same tenant", async () => {

@@ -75,6 +75,8 @@ export interface SuppressionView {
   channel: ContactChannel;
   reason: SuppressionReason;
   effectiveAt: Date;
+  /** When the ledger stored it. A suppression blocks from this time even if its effectiveAt is later. */
+  recordedAt: Date;
 }
 
 export interface ContactPointView {
@@ -96,31 +98,44 @@ export interface ConsentState {
   suppressions: readonly SuppressionView[];
 }
 
-// Equal effective times fall back to ledger order. recorded_at is the transaction's start time, so
-// a transaction that started earlier can commit later; the sequence reflects insertion order.
-const byTime = (a: ConsentRecordView, b: ConsentRecordView) =>
-  a.effectiveAt.getTime() - b.effectiveAt.getTime() || a.sequence - b.sequence;
+/**
+ * When a stop (a revocation or suppression) starts to block: its stated effective time, or the time
+ * we recorded it if that came first. A writer's clock slip or time zone error cannot postpone a stop.
+ */
+const stopsFrom = (record: { effectiveAt: Date; recordedAt: Date }) =>
+  Math.min(record.effectiveAt.getTime(), record.recordedAt.getTime());
 
+/**
+ * Records are ordered by the ledger sequence, which is the order we recorded them, never by the
+ * effectiveAt the writer supplied. So a revocation recorded after a grant always wins, even when it is
+ * backdated to the day the person asked, and only a grant recorded after the last revocation counts.
+ * effectiveAt stays as evidence and still decides when a grant starts and when a stop may begin early.
+ */
 export function canContact(state: ConsentState, channel: ContactChannel, purpose: ContactPurpose, at: Date): ContactDecision {
   const { contactPoint } = state;
   if (contactPoint.channel !== channel) return { allowed: false, reason: "channel_mismatch" };
   if (!contactPoint.permittedUses.includes(purpose)) return { allowed: false, reason: "use_not_permitted" };
+  const now = at.getTime();
 
   const suppression = state.suppressions.find(
-    (entry) =>
-      entry.channel === channel && entry.effectiveAt <= at && (entry.reason === "bounce" || purpose === "marketing"),
+    (entry) => entry.channel === channel && stopsFrom(entry) <= now && (entry.reason === "bounce" || purpose === "marketing"),
   );
   if (suppression) return { allowed: false, reason: "suppressed", detail: suppression.reason };
 
   const relevant = state.consents
-    .filter((record) => record.channel === channel && record.purpose === purpose && record.effectiveAt <= at)
-    .sort(byTime);
+    .filter(
+      (record) =>
+        record.channel === channel &&
+        record.purpose === purpose &&
+        (record.action === "revoke" ? stopsFrom(record) <= now : record.effectiveAt.getTime() <= now && record.recordedAt.getTime() <= now),
+    )
+    .sort((a, b) => a.sequence - b.sequence);
   let lastRevocation = -1;
   relevant.forEach((record, index) => {
     if (record.action === "revoke") lastRevocation = index;
   });
   const grants = relevant.slice(lastRevocation + 1).filter((record) => record.action === "grant");
-  const live = grants.filter((record) => record.expiresAt === null || record.expiresAt > at);
+  const live = grants.filter((record) => record.expiresAt === null || record.expiresAt.getTime() > now);
   const latestLive = live.at(-1);
   if (latestLive?.basis) return { allowed: true, basis: latestLive.basis };
   if (grants.length > 0) return { allowed: false, reason: "expired" };

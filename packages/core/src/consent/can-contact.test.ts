@@ -40,6 +40,29 @@ describe("msf WI-04-T01: canContact honors basis, expiry, revocation, and suppre
     expect(canContact(state([{ ...tiedRevoke, sequence: 6 }, tiedGrant]), "email", "marketing", at).allowed).toBe(true);
   });
 
+  it("lets a revocation recorded later win, even when it is backdated before the grant", () => {
+    const grantDay2 = grant({ effectiveAt: days(-2), recordedAt: days(-2), sequence: 1 });
+    // The person asked on day -3; we processed the opt-out on day -1.
+    const lateRevoke = { ...grant({}), action: "revoke" as const, basis: null, effectiveAt: days(-3), recordedAt: days(-1), sequence: 2 };
+    expect(canContact(state([grantDay2, lateRevoke]), "email", "marketing", at)).toEqual({ allowed: false, reason: "revoked" });
+    // A grant only counts if we recorded it after the last revocation, whatever date it claims.
+    const backdatedGrant = grant({ effectiveAt: days(-20), recordedAt: days(-1), sequence: 0 });
+    expect(canContact(state([lateRevoke, backdatedGrant]), "email", "marketing", at)).toEqual({ allowed: false, reason: "revoked" });
+  });
+
+  it("blocks from the time a stop was recorded, even if its effective time is in the future", () => {
+    const futureRevoke = { ...grant({}), action: "revoke" as const, basis: null, effectiveAt: days(1), recordedAt: days(-1), sequence: 2 };
+    expect(canContact(state([grant({}), futureRevoke]), "email", "marketing", at)).toEqual({ allowed: false, reason: "revoked" });
+    const futureOptOut = { channel: "email" as const, reason: "opt_out" as const, effectiveAt: new Date(at.getTime() + 3_600_000), recordedAt: at };
+    expect(canContact(state([grant({})], { suppressions: [futureOptOut] }), "email", "marketing", at)).toMatchObject({
+      allowed: false,
+      reason: "suppressed",
+    });
+    // A stop recorded after the decision time does not reach back before it was recorded or stated.
+    const laterOptOut = { ...futureOptOut, recordedAt: days(1) };
+    expect(canContact(state([grant({})], { suppressions: [laterOptOut] }), "email", "marketing", at).allowed).toBe(true);
+  });
+
   it("refuses an expired implied consent", () => {
     const expired = grant({ basis: "implied_existing_relationship", expiresAt: days(-1) });
     expect(canContact(state([expired]), "email", "marketing", at)).toEqual({ allowed: false, reason: "expired" });
@@ -53,7 +76,7 @@ describe("msf WI-04-T01: canContact honors basis, expiry, revocation, and suppre
   });
 
   it("refuses a bounced address for every purpose and an opted-out one for marketing", () => {
-    const bounce = { channel: "email" as const, reason: "bounce" as const, effectiveAt: days(-1) };
+    const bounce = { channel: "email" as const, reason: "bounce" as const, effectiveAt: days(-1), recordedAt: days(-1) };
     expect(canContact(state([grant({})], { suppressions: [bounce] }), "email", "marketing", at)).toEqual({
       allowed: false,
       reason: "suppressed",
@@ -63,7 +86,7 @@ describe("msf WI-04-T01: canContact honors basis, expiry, revocation, and suppre
     expect(canContact(state([inquiry], { suppressions: [bounce] }), "email", "service", at).allowed).toBe(false);
 
     for (const reason of ["opt_out", "complaint", "existing_customer"] as const) {
-      const suppression = { channel: "email" as const, reason, effectiveAt: days(-1) };
+      const suppression = { channel: "email" as const, reason, effectiveAt: days(-1), recordedAt: days(-1) };
       expect(canContact(state([grant({})], { suppressions: [suppression] }), "email", "marketing", at)).toMatchObject({
         allowed: false,
         reason: "suppressed",

@@ -1,4 +1,6 @@
+import { parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js";
 import { z } from "zod";
+import { isEmailAddress } from "../config";
 
 /**
  * Where a field value came from. External facts keep their source URL, retrieval time, and
@@ -101,19 +103,71 @@ export function normalizeOrganizationName(name: string): string {
     .replace(/\s+/g, " ");
 }
 
-export function normalizeContactValue(channel: string, value: string): string {
-  const trimmed = value.trim();
-  if (channel === "email") return trimmed.toLowerCase();
-  if (channel === "phone") return trimmed.replace(/[^\d+]/g, "");
-  // A URL keeps the case of its path and query (form ids and handles can be case-sensitive);
-  // only the scheme and host, which are case-insensitive, are lowercased.
-  try {
-    const url = new URL(trimmed);
-    if (url.protocol === "http:" || url.protocol === "https:") {
-      return `${url.protocol}//${url.host}${url.pathname}${url.search}${url.hash}`;
-    }
-  } catch {
-    // Not a URL: fall through.
+export interface ContactValueOptions {
+  /** ISO 3166-1 country used to read a phone number written without a country code, such as `US`. */
+  region?: string;
+}
+
+/**
+ * The key that identifies one real destination, so consent and suppression recorded against one
+ * spelling of an address apply to every spelling. Returns null when the value is not a usable
+ * address on that channel.
+ *
+ * - phone: E.164 (`+15551234567`). Extensions are dropped, since they ring the same line. A number
+ *   without a country code needs `options.region`.
+ * - email: the bare address from forms such as `Jo <jo@example.com>` or `mailto:`, lowercased and validated.
+ * - social: https, no `www.`, no trailing slash, no query or fragment (tracking parameters).
+ * - form: https, no `www.`, no trailing slash or fragment; the path and query keep their case,
+ *   since form ids can be case-sensitive.
+ * - postal: case-folded, with spacing and comma spacing collapsed.
+ */
+export function normalizeContactValue(channel: string, value: string, options: ContactValueOptions = {}): string | null {
+  const trimmed = value.normalize("NFKC").trim();
+  if (!trimmed) return null;
+  switch (channel) {
+    case "phone":
+      return normalizePhone(trimmed, options.region);
+    case "email":
+      return normalizeEmail(trimmed);
+    case "social":
+    case "form":
+      return normalizeUrl(trimmed, channel === "social") ?? (channel === "social" ? normalizeText(trimmed) : null);
+    default:
+      return normalizeText(trimmed);
   }
-  return trimmed.replace(/\s+/g, " ");
+}
+
+function normalizePhone(value: string, region: string | undefined): string | null {
+  const country = region && /^[A-Z]{2}$/i.test(region) ? (region.toUpperCase() as CountryCode) : undefined;
+  const parsed = parsePhoneNumberFromString(value, country);
+  return parsed?.isPossible() ? parsed.number : null;
+}
+
+function normalizeEmail(value: string): string | null {
+  const bracketed = /<([^<>]+)>\s*$/.exec(value);
+  const address = (bracketed ? bracketed[1]! : value).trim().replace(/^mailto:/i, "").split("?")[0]!.toLowerCase();
+  return isEmailAddress(address) ? address : null;
+}
+
+function normalizeUrl(value: string, dropQuery: boolean): string | null {
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  const host = url.hostname.replace(/^www\./, "").replace(/\.$/, "");
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) return null;
+  const port = url.port ? `:${url.port}` : "";
+  const path = url.pathname.replace(/\/+$/, "");
+  return `https://${host}${port}${path}${dropQuery ? "" : url.search}`;
+}
+
+function normalizeText(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\s*,\s*/g, ", ")
+    .replace(/\s+/g, " ")
+    .replace(/[.,]+$/, "");
 }

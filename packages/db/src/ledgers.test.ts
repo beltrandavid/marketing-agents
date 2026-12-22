@@ -101,6 +101,23 @@ describe("msf WI-04-T02: ledgers are append-only", () => {
     expect(types).toEqual(expect.arrayContaining(["consent.granted", "contact_point.suppressed"]));
   });
 
+  it("refuses a consent record or suppression dated in the future", async () => {
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    await expect(
+      recordSuppression(handle.db, ctx, contactPointId, { reason: "opt_out", evidence: { replyId: "r3" }, effectiveAt: tomorrow }),
+    ).rejects.toThrow(/future/);
+    await expect(
+      recordConsent(handle.db, ctx, contactPointId, {
+        action: "revoke",
+        purpose: "marketing",
+        channel: "email",
+        jurisdiction: "US-CA",
+        evidence: { replyId: "r4" },
+        effectiveAt: tomorrow,
+      }),
+    ).rejects.toThrow(/future/);
+  });
+
   it("rejects an event type that does not follow object.past_tense_verb", async () => {
     await expect(
       handle.db.insert(schema.events).values({ tenantId: ctx.tenantId, type: "BadType", actorKind: "system", actorId: "x" }),
