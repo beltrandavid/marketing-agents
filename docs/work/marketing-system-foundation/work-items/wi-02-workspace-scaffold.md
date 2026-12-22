@@ -1,7 +1,7 @@
 ---
 id: WI-02
 title: Workspace builds, lints, and tests in CI
-status: in-progress
+status: done-awaiting-confirmation
 tier: mvp
 owner: claude
 delivery_group: PG-01
@@ -61,6 +61,13 @@ evidence:
     result: pass
     source: "npm run lint && npm run typecheck"
     limitations: "Local run; next build also succeeded locally. CI has not run yet."
+  - scenarios: [WI-02-T01, WI-02-T02, WI-02-T03, WI-02-T04, WI-02-T05]
+    revision: "25e8e5352481c193c6b736b0280332eaeffa2e2e"
+    date: "2026-12-20"
+    environment: "GitHub Actions ubuntu-latest, Node 22, push to main after PR 1 merged; no database"
+    result: pass
+    source: "https://github.com/videofactsai/marketing-agents/actions/runs/50673155968/job/156361601174"
+    limitations: "CI job 'Lint, typecheck, tests, documentation contract' on the merge commit. The worker's live database check did not run in CI."
 ---
 
 # WI-02: Workspace builds, lints, and tests in CI
@@ -68,7 +75,7 @@ evidence:
 ## Current state
 
 - **Blockers:** None.
-- **Next action:** Finish the PG-01 pull request and record evidence at its head commit.
+- **Next action:** None; merged in PR 1. Awaiting the owner's confirmation.
 - **Required reading:** Read the ordered metadata links before implementing.
 
 ## Who
@@ -85,7 +92,7 @@ Same group as WI-01. Complete when lint, typecheck, and tests pass locally and i
 
 ## Where
 
-Existing: [packages/core/src/config.ts](../../../../packages/core/src/config.ts), [apps/worker/src/index.ts](../../../../apps/worker/src/index.ts), [apps/web/app/page.tsx](../../../../apps/web/app/page.tsx), [docker-compose.yml](../../../../docker-compose.yml).
+Existing: [packages/core/src/config.ts](../../../../packages/core/src/config.ts), [apps/worker/src/index.ts](../../../../apps/worker/src/index.ts), [apps/web/app/layout.tsx](../../../../apps/web/app/layout.tsx), [docker-compose.yml](../../../../docker-compose.yml).
 
 ## How
 
@@ -130,9 +137,9 @@ Configuration is parsed once at start-up with zod and never echoes values. The w
 
 ## Delivery
 
-- **Implementation:** In progress in the PG-01 pull request. Delivery group: PG-01.
-- **Pull request:** Not opened yet.
-- **Acceptance verification:** Not run; `evidence` owns revision-specific results.
+- **Implementation:** Merged. Delivery group: PG-01.
+- **Pull request:** https://github.com/videofactsai/marketing-agents/pull/1
+- **Acceptance verification:** CI passed on the merge commit; see `evidence`.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
 - **Remaining limitations:** None beyond the open decisions in the kickoff.

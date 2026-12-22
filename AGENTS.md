@@ -14,7 +14,8 @@ This repository builds a done-for-you, multi-agent marketing system: specialized
 
 - `apps/web` — Next.js operator console and API routes for agency staff.
 - `apps/worker` — Node.js worker for long-running jobs, durable workflows, and agent loops. Long jobs never run inside web requests.
-- `packages/core` — shared contracts, schemas, and configuration used by both apps.
+- `packages/core` — shared contracts, schemas, consent decision, event and provenance types, and configuration used by both apps.
+- `packages/db` — Drizzle schema, SQL migrations, and the tenant-scoped data-access layer used by both apps.
 - `scripts/docs-contract.ts` — documentation contract generator and checker.
 - `docs/` — documentation, routed by the Documentation Guide.
 
@@ -22,8 +23,10 @@ This repository builds a done-for-you, multi-agent marketing system: specialized
 
 - `npm install` — install all workspaces (Node `^22.18.0 || >=24`).
 - `npm run db:up` / `npm run db:down` — start or stop local Postgres with PostGIS (Docker Compose); `db:up` waits until the database is healthy.
+- `npm run db:migrate` / `npm run db:generate` — apply migrations, or generate one from schema changes (see the Database Guide).
+- `npm run operator:create` — create a console operator; there is no public sign-up.
 - `npm run dev` — web app; `npm run dev:worker` — worker.
-- `npm run lint`, `npm run typecheck`, `npm run test` — must pass before a pull request is ready.
+- `npm run lint`, `npm run typecheck`, `npm run test` — must pass before a pull request is ready. Tests need the database (`npm run db:up`).
 - `npm run docs:generate -- docs/work/<initiative>` and `npm run docs:check` — regenerate and validate initiative records.
 
 ## Architecture rules

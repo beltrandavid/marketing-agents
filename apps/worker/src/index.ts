@@ -1,10 +1,28 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadRootEnvFiles, loadRuntimeConfig } from "@marketing-agents/core";
+import { loadRuntimeConfig } from "@marketing-agents/core";
+import { loadRootEnvFiles } from "@marketing-agents/core/env-files";
+import { openDatabase } from "@marketing-agents/db";
 import { checkDatabase } from "./health";
+import { launchWorkflows, setWorkerDatabase, shutdownWorkflows } from "./runtime";
+// Importing a workflow module registers it with DBOS; register every workflow before launch.
+import "./workflows/metered-run";
 
-// Durable workflows (DBOS) and agent loops arrive with the platform and discovery slices.
 loadRootEnvFiles(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.."));
 const config = loadRuntimeConfig(process.env);
-const { postgis } = await checkDatabase(config.DATABASE_URL);
-console.info(`worker ready: database reachable, PostGIS ${postgis}`);
+// The worker uses the direct (unpooled) connection: DBOS needs session features a pooler drops.
+const directUrl = config.DBOS_SYSTEM_DATABASE_URL ?? config.DATABASE_URL;
+const { postgis } = await checkDatabase(directUrl);
+const database = openDatabase(directUrl);
+setWorkerDatabase(database);
+await launchWorkflows({ systemDatabaseUrl: directUrl });
+console.info(`worker ready: database reachable, PostGIS ${postgis}, durable workflows running`);
+
+async function stop(signal: string) {
+  console.info(`worker stopping on ${signal}`);
+  await shutdownWorkflows();
+  await database.close();
+  process.exit(0);
+}
+process.once("SIGTERM", () => void stop("SIGTERM"));
+process.once("SIGINT", () => void stop("SIGINT"));

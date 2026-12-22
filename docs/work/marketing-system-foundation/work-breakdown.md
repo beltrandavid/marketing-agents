@@ -12,8 +12,8 @@ Each delivery group is the work proposed for one pull request in the named repos
 
 | Step | Tier | Delivery group | Repository | Work items | Depends on | Item statuses |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | mvp | PG-01: LLM-first repository bootstrap | videofactsai/marketing-agents | [WI-01](work-items/wi-01-llm-first-repository.md), [WI-02](work-items/wi-02-workspace-scaffold.md) | — | 2 in-progress |
-| 2 | mvp | PG-02: Core platform services | videofactsai/marketing-agents | [WI-03](work-items/wi-03-tenancy-contracts-entities.md), [WI-04](work-items/wi-04-consent-events-costs.md), [WI-05](work-items/wi-05-operator-console.md) | PG-01 | 3 planned |
+| 1 | mvp | PG-01: LLM-first repository bootstrap | videofactsai/marketing-agents | [WI-01](work-items/wi-01-llm-first-repository.md), [WI-02](work-items/wi-02-workspace-scaffold.md) | — | 2 done-awaiting-confirmation |
+| 2 | mvp | PG-02: Core platform services | videofactsai/marketing-agents | [WI-03](work-items/wi-03-tenancy-contracts-entities.md), [WI-04](work-items/wi-04-consent-events-costs.md), [WI-05](work-items/wi-05-operator-console.md) | PG-01 | 3 in-progress |
 | 3 | mvp | PG-03: Prospect discovery end to end | videofactsai/marketing-agents | [WI-06](work-items/wi-06-discovery-pipeline.md), [WI-07](work-items/wi-07-scoring-review-export.md), [WI-21](work-items/wi-21-account-maps-activity.md), [WI-23](work-items/wi-23-layered-entity-types.md) | PG-02 | 4 planned |
 | 3 | mvp | PG-04: Onboarding, gateway, and approvals | videofactsai/marketing-agents | [WI-08](work-items/wi-08-onboarding-agent.md), [WI-09](work-items/wi-09-gateway-approvals.md) | PG-02 | 2 planned |
 | 4 | mvp | PG-05: Outreach and inbound response | videofactsai/marketing-agents | [WI-10](work-items/wi-10-creative-compliance.md), [WI-11](work-items/wi-11-conversation-agent.md) | PG-03, PG-04 | 2 planned |
@@ -34,11 +34,9 @@ Why each group has this shape:
 
 | Work item | Outcome | Status | Delivery group | Step | Requirements | Dependencies | Owner |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [WI-01](work-items/wi-01-llm-first-repository.md) | Repository routes agents through the documentation contract | in-progress | PG-01 | 1 | REQ-016 | — | claude |
-| [WI-02](work-items/wi-02-workspace-scaffold.md) | Workspace builds, lints, and tests in CI | in-progress | PG-01 | 1 | REQ-016 | — | claude |
-| [WI-03](work-items/wi-03-tenancy-contracts-entities.md) | Tenants, shared contracts, and the entity store exist with provenance | planned | PG-02 | 2 | REQ-001, REQ-002, REQ-003 | WI-02 | unassigned |
-| [WI-04](work-items/wi-04-consent-events-costs.md) | Consent ledger, event log, durable workflows, and cost caps work | planned | PG-02 | 2 | REQ-004, REQ-005, REQ-015 | WI-03 | unassigned |
-| [WI-05](work-items/wi-05-operator-console.md) | Operators sign in and manage tenants in the console | planned | PG-02 | 2 | REQ-006 | WI-03 | unassigned |
+| [WI-03](work-items/wi-03-tenancy-contracts-entities.md) | Tenants, shared contracts, and the entity store exist with provenance | in-progress | PG-02 | 2 | REQ-001, REQ-002, REQ-003 | WI-02 | claude |
+| [WI-04](work-items/wi-04-consent-events-costs.md) | Consent ledger, event log, durable workflows, and cost caps work | in-progress | PG-02 | 2 | REQ-004, REQ-005, REQ-015 | WI-03 | claude |
+| [WI-05](work-items/wi-05-operator-console.md) | Operators sign in and manage tenants in the console | in-progress | PG-02 | 2 | REQ-006 | WI-03 | claude |
 | [WI-06](work-items/wi-06-discovery-pipeline.md) | Discovery finds and researches candidates with cited evidence | planned | PG-03 | 3 | REQ-008 | WI-04, WI-21 | unassigned |
 | [WI-07](work-items/wi-07-scoring-review-export.md) | Prospects are scored, reviewed, and exported for two tenants | planned | PG-03 | 3 | REQ-008, REQ-009 | WI-06, WI-05 | unassigned |
 | [WI-08](work-items/wi-08-onboarding-agent.md) | Onboarding drafts a cited Business Profile for approval | planned | PG-04 | 3 | REQ-007 | WI-05, WI-04 | unassigned |
@@ -48,6 +46,8 @@ Why each group has this shape:
 | [WI-10](work-items/wi-10-creative-compliance.md) | Outbound copy is grounded and passes compliance review | planned | PG-05 | 4 | REQ-013 | WI-07, WI-09 | unassigned |
 | [WI-11](work-items/wi-11-conversation-agent.md) | Conversation agent sends outreach and answers inquiries by email | planned | PG-05 | 4 | REQ-012 | WI-10 | unassigned |
 | [WI-12](work-items/wi-12-measurement-report.md) | Weekly report shows outcomes by score from queries | planned | PG-06 | 5 | REQ-014 | WI-11 | unassigned |
+| [WI-01](work-items/wi-01-llm-first-repository.md) | Repository routes agents through the documentation contract | done-awaiting-confirmation | PG-01 | 1 | REQ-016 | — | claude |
+| [WI-02](work-items/wi-02-workspace-scaffold.md) | Workspace builds, lints, and tests in CI | done-awaiting-confirmation | PG-01 | 1 | REQ-016 | — | claude |
 
 ## Fast-follow
 

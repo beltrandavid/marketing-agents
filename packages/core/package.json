@@ -3,7 +3,15 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "typecheck": "tsc -p tsconfig.json --noEmit" },
-  "dependencies": { "zod": "^3.25.76" }
+  "exports": {
+    ".": "./src/index.ts",
+    "./env-files": "./src/env-files.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "libphonenumber-js": "^1.13.19",
+    "zod": "^3.25.76"
+  }
 }
