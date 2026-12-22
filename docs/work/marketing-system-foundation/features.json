@@ -1178,6 +1178,45 @@
           },
           "command": null,
           "latestEvidence": null
+        },
+        {
+          "id": "WI-21-T05",
+          "kind": "integration",
+          "requirements": [
+            "REQ-026"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-21-T05"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-21-T06",
+          "kind": "integration",
+          "requirements": [
+            "REQ-026"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-21-T06"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-21-T07",
+          "kind": "manual",
+          "requirements": [
+            "REQ-025"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
         }
       ],
       "passes": false,
@@ -1228,6 +1267,17 @@
         },
         {
           "id": "WI-22-T03",
+          "kind": "manual",
+          "requirements": [
+            "REQ-027"
+          ],
+          "path": null,
+          "selector": null,
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-22-T04",
           "kind": "manual",
           "requirements": [
             "REQ-027"
@@ -1308,6 +1358,31 @@
             "runner": "vitest",
             "name": "msf WI-23-T04"
           },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-23-T05",
+          "kind": "integration",
+          "requirements": [
+            "REQ-028"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-23-T05"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-23-T06",
+          "kind": "manual",
+          "requirements": [
+            "REQ-028"
+          ],
+          "path": null,
+          "selector": null,
           "command": null,
           "latestEvidence": null
         }

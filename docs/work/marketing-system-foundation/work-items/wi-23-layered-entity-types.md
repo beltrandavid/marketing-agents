@@ -39,6 +39,15 @@ tests:
   selector:
     runner: vitest
     name: msf WI-23-T04
+- id: WI-23-T05
+  requirements: *id001
+  kind: integration
+  selector:
+    runner: vitest
+    name: msf WI-23-T05
+- id: WI-23-T06
+  requirements: *id001
+  kind: manual
 evidence: []
 ---
 
@@ -99,6 +108,20 @@ Follow the design's entity types section. Resolution order is base, industry anc
 - **Action:** Publish version 2 and a new version of its parent `weddings.business`, write a record, then preview and apply the upgrade.
 - **Expected result:** Writes still validate against version 1 and its pinned parent; the preview lists records missing the new field; applying moves the pin and writes an event.
 - **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-23-T04`.
+
+### WI-23-T05: An upgrade that drops a targeted role is blocked
+
+- **Preconditions/input:** A tenant pinned to an automotive type at version 1, an AudienceSpec targeting "Internet Sales Manager", a version 2 that removes that role, and a version 3 that keeps it.
+- **Action:** Preview and apply the upgrade to version 2, then to version 3.
+- **Expected result:** The version 2 preview lists the AudienceSpec and the upgrade is refused with the pin unchanged; the version 3 upgrade applies.
+- **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-23-T05`.
+
+### WI-23-T06: The tenant-layer editor works by keyboard
+
+- **Preconditions/input:** The tenant-layer editor for a venue type.
+- **Action:** Use only the keyboard to add a field, hide an inherited one, and preview an upgrade.
+- **Expected result:** Every control is reachable with visible focus and readable contrast. Mobile layout is excluded for the internal console.
+- **Implementation/location:** Manual check by the owner.
 
 ## Delivery
 

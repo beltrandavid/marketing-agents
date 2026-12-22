@@ -31,6 +31,9 @@ tests:
 - id: WI-22-T03
   requirements: *id001
   kind: manual
+- id: WI-22-T04
+  requirements: *id001
+  kind: manual
 evidence: []
 ---
 
@@ -84,6 +87,13 @@ Rubrics come from tenant configuration. Small samples shrink toward the organiza
 - **Action:** Review the top ten dealerships and representatives.
 - **Expected result:** Each score's evidence is shown and the owner judges the order plausible.
 - **Implementation/location:** Manual review by the owner.
+
+### WI-22-T04: The ranking view works by keyboard
+
+- **Preconditions/input:** The ranking view with scored dealerships and representatives.
+- **Action:** Use only the keyboard to sort, filter, and open a score's evidence.
+- **Expected result:** Every control is reachable with visible focus and readable contrast. Mobile layout is excluded for the internal console.
+- **Implementation/location:** Manual check by the owner.
 
 ## Delivery
 
