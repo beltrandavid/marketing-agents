@@ -1,7 +1,7 @@
 ---
 id: WI-01
 title: Repository routes agents through the documentation contract
-status: in-progress
+status: done-awaiting-confirmation
 tier: mvp
 owner: claude
 delivery_group: PG-01
@@ -38,6 +38,13 @@ evidence:
     result: pass
     source: "npx vitest run -t 'msf WI-0'"
     limitations: "Local run; CI has not run yet."
+  - scenarios: [WI-01-T01, WI-01-T02]
+    revision: "25e8e5352481c193c6b736b0280332eaeffa2e2e"
+    date: "2026-12-20"
+    environment: "GitHub Actions ubuntu-latest, Node 22, push to main after PR 1 merged; no database"
+    result: pass
+    source: "https://github.com/videofactsai/marketing-agents/actions/runs/50673155968/job/156361601174"
+    limitations: "CI job 'Lint, typecheck, tests, documentation contract' on the merge commit. The worker's live database check did not run in CI."
 ---
 
 # WI-01: Repository routes agents through the documentation contract
@@ -45,7 +52,7 @@ evidence:
 ## Current state
 
 - **Blockers:** None.
-- **Next action:** Finish the PG-01 pull request and record evidence at its head commit.
+- **Next action:** None; merged in PR 1. Awaiting the owner's confirmation.
 - **Required reading:** Read the ordered metadata links before implementing.
 
 ## Who
@@ -86,9 +93,9 @@ The verbatim import sits in the first commit, verified by its sha256 manifest; t
 
 ## Delivery
 
-- **Implementation:** In progress in the PG-01 pull request. Delivery group: PG-01.
-- **Pull request:** Not opened yet.
-- **Acceptance verification:** Not run; `evidence` owns revision-specific results.
+- **Implementation:** Merged. Delivery group: PG-01.
+- **Pull request:** https://github.com/videofactsai/marketing-agents/pull/1
+- **Acceptance verification:** CI passed on the merge commit; see `evidence`.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** Update the affected feature entry when delivered.
 - **Planning handoff:** [planning-handoff-2026-12-20.md](../evidence/planning-handoff-2026-12-20.md)

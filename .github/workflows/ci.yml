@@ -17,6 +17,23 @@ jobs:
   checks:
     name: Lint, typecheck, tests, documentation contract
     runs-on: ubuntu-latest
+    services:
+      # Integration tests create and migrate their own database on this server.
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_USER: marketing
+          POSTGRES_PASSWORD: marketing
+          POSTGRES_DB: marketing_agents
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U marketing -d marketing_agents"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://marketing:marketing@localhost:5432/marketing_agents
     steps:
       - uses: actions/checkout@v4
         with:
