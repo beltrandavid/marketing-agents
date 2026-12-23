@@ -14,7 +14,7 @@ import { erasePerson, resolvePersonReview, writePerson, type PersonWriteResult }
 import { latestScores, recordScore } from "./repositories/scores";
 import { setTenantLimits } from "./repositories/tenants";
 import * as schema from "./schema";
-import { asOperator, externalSource, makeTenant, openTestDatabase } from "./testing";
+import { asOperator, externalSource, makeTenant, openTestDatabase, snapshotHash } from "./testing";
 import type { TenantContext } from "./tenant-context";
 
 let handle: DatabaseHandle;
@@ -286,6 +286,19 @@ describe("msf WI-21-T04: one person at two organizations keeps both roles, and a
     expect(await staff(ctx, north, northPage, "J. Smith", "Finance Manager", undefined, day(10), day(11))).toEqual({ outcome: "rejected", reviewItemId: short.reviewItemId });
     expect(await open()).toHaveLength(0);
     expect(await people()).toHaveLength(3);
+
+    // A bare name, with no role and no address of its own, is asked about once while the question is open, but
+    // the answer about one is not applied to the next person of that name.
+    const bare = (at: Date) => writePerson(handle.db, ctx, { fields: from("https://directory.example/smith", { fullName: "John Smith" }, at) }, { now: day(12), registry });
+    const unknown = await bare(day(10));
+    expect(unknown).toMatchObject({ outcome: "review" });
+    expect(await bare(day(11))).toEqual(unknown);
+    if (unknown.outcome !== "review") throw new Error("setup");
+    await resolvePersonReview(handle.db, asOperator(ctx), unknown.reviewItemId, { action: "merge", personId: first.personId }, { now: day(12), registry });
+    const next = await bare(day(11));
+    expect(next).toMatchObject({ outcome: "review" });
+    expect(next).not.toMatchObject({ reviewItemId: unknown.reviewItemId });
+    expect(await people()).toHaveLength(3);
   });
 
   it("does not merge two entries of one name on one page, or two people who share a team mailbox", async () => {
@@ -317,8 +330,20 @@ describe("msf WI-21-T04: one person at two organizations keeps both roles, and a
       personId: sales.personId,
       employmentId: sales.employmentId,
     });
-    // Told they are two people, later crawls tell them apart by title.
     if (finance.outcome !== "review") throw new Error("setup");
+    // The page changes and now lists the Finance Manager first. The question is still open, so the entry waits
+    // on it instead of merging into the one Jose Garcia stored so far.
+    const changed = { ...externalSource(page, day(3)), snapshotHash: snapshotHash("lakeside staff, changed") };
+    const reordered = await writePerson(
+      handle.db,
+      ctx,
+      { fields: [{ field: "fullName", value: "Jose Garcia", provenance: changed }], role: { organizationId: rooftop, title: "Finance Manager", source: changed } },
+      { now: day(4), registry },
+    );
+    expect(reordered).toEqual({ outcome: "review", reviewItemId: finance.reviewItemId, matchedIds: [sales.personId] });
+    expect((await accountMap(handle.db, ctx, rooftop))[0]!.people.map((person) => person.roles.map((held) => held.title))).toEqual([["Sales Consultant"]]);
+    expect((await listOpenReviewItems(handle.db, ctx)).filter((row) => row.entityType === "person")).toHaveLength(1);
+    // Told they are two people, later crawls tell them apart by title.
     const second = await resolvePersonReview(handle.db, asOperator(ctx), finance.reviewItemId, { action: "create" }, { now: day(1), registry });
     expect(second.resolvedEntityId).not.toBe(sales.personId);
     expect(await staff(ctx, rooftop, page, "Jose Garcia", "Finance Manager", undefined, day(5), day(6))).toMatchObject({ outcome: "merged", personId: second.resolvedEntityId });
@@ -545,19 +570,6 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
     // Found again on the same page later: nothing is stored, and the address stays opted out.
     expect(await staff(ctx, north, page, "Casey Monroe", "General Manager", "casey.monroe@harborkia.example")).toEqual({ outcome: "erased" });
     expect(await count("people")).toBe(0);
-    // The same holds when only the phone number comes back, under any name: the name was not kept to compare.
-    const byPhone = await writePerson(
-      handle.db,
-      ctx,
-      {
-        fields: from(page, { fullName: "Casey Monroe" }, day(0)),
-        contactPoints: [{ channel: "phone", value: "714-555-0142", region: "US", obtainedVia: "published_on_business_site", permittedUses: ["marketing"], provenance: externalSource(page, day(0)) }],
-        role: { organizationId: north, title: "General Manager", source: externalSource(page, day(0)) },
-      },
-      { now: day(1), registry },
-    );
-    expect(byPhone).toEqual({ outcome: "erased" });
-    expect(await count("people")).toBe(0);
     const rewritten = await writeContactPoint(handle.db, ctx, {
       organizationId: north,
       channel: "email",
@@ -572,6 +584,51 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
     await expect(erasePerson(handle.db, asOperator(ctx), person.personId)).rejects.toBeInstanceOf(VersionConflictError);
     await expect(erasePerson(handle.db, asOperator(ctx), "7b0c4f0e-5d5e-4e0a-9d59-3f1f5f6f7a10")).rejects.toBeInstanceOf(AccessRefusedError);
     expect(await listEvents(handle.db, ctx, { type: "person.deleted" })).toHaveLength(1);
+  });
+
+  it("keeps the colleagues who list a main line that an erased person held", async () => {
+    const ctx = await dealerTenant();
+    const rooftop = await dealer(ctx, "Summit Honda");
+    const page = "https://summithonda.example/staff";
+    // The staff page shows the dealership's main line beside every name.
+    const listed = (fullName: string, title: string, at: Date = day(0), now: Date = day(1)) =>
+      writePerson(
+        handle.db,
+        ctx,
+        {
+          fields: from(page, { fullName }, at),
+          contactPoints: [{ channel: "phone", value: "(714) 555-0170", region: "US", obtainedVia: "published_on_business_site", permittedUses: ["marketing"], provenance: externalSource(page, at) }],
+          role: { organizationId: rooftop, title, source: externalSource(page, at) },
+        },
+        { now, registry },
+      );
+    const erin = stored(await listed("Erin Vale", "General Manager"));
+    const omar = stored(await listed("Omar Diaz", "Sales Consultant"));
+    const priya = stored(await listed("Priya Nair", "General Sales Manager"));
+    expect(await erasePerson(handle.db, asOperator(ctx), erin.personId)).toMatchObject({ contactPoints: 1, roles: 1 });
+
+    // The next crawl still recognizes both colleagues, stores a new hire, and marks nobody departed.
+    expect(await listed("Omar Diaz", "Sales Consultant", day(5), day(6))).toEqual({ outcome: "merged", personId: omar.personId, employmentId: omar.employmentId });
+    expect(await listed("Priya Nair", "General Sales Manager", day(5), day(6))).toEqual({ outcome: "merged", personId: priya.personId, employmentId: priya.employmentId });
+    const hire = await listed("Noel Park", "Sales Consultant", day(5), day(6));
+    expect(hire).toMatchObject({ outcome: "created" });
+    const snapshot = await recordRosterSnapshot(
+      handle.db,
+      ctx,
+      { organizationId: rooftop, source: externalSource(page, day(5)), listed: [omar.employmentId!, priya.employmentId!, stored(hire).employmentId!] },
+      { now: day(6) },
+    );
+    expect(snapshot).toEqual({ departed: [] });
+    expect((await accountMap(handle.db, ctx, rooftop))[0]!.people.map((person) => person.fullName).sort()).toEqual(["Noel Park", "Omar Diaz", "Priya Nair"]);
+
+    // The line itself stays as the erasure left it: nobody's, with no source kept, and not to be called.
+    const lines = await handle.db.select().from(schema.contactPoints).where(sql`${schema.contactPoints.tenantId} = ${ctx.tenantId}`);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ channel: "phone", personId: null, organizationId: null, obtainedVia: "erased", permittedUses: [] });
+    expect(lines[0]!.erasedAt).not.toBeNull();
+    const sources = await handle.db.execute<{ n: string }>(sql`SELECT count(*) AS n FROM field_provenance WHERE tenant_id = ${ctx.tenantId} AND entity_type = 'contact_point'`);
+    expect(Number(sources.rows[0]!.n)).toBe(0);
+    expect(await checkContact(handle.db, ctx, lines[0]!.id, "phone", "marketing")).toMatchObject({ allowed: false });
   });
 
   it("waits for a writer that holds one of the person's addresses, then removes what it wrote", async () => {

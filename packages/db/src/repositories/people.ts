@@ -52,7 +52,7 @@ export type PersonWriteResult =
   | { outcome: "review"; reviewItemId: string; matchedIds: string[] }
   /** An operator already rejected this same candidate, so nothing was stored or queued again. */
   | { outcome: "rejected"; reviewItemId: string }
-  /** One of the addresses belongs to someone who asked to be erased, so nothing was stored. */
+  /** One of the candidate's own addresses belongs to someone who asked to be erased, so nothing was stored. */
   | { outcome: "erased" };
 
 interface Candidate {
@@ -107,6 +107,9 @@ function candidateKey(candidate: Candidate): string {
   ].join("|");
 }
 
+/** Whether the key says more than the name: a role it was listed in, or an address of its own. */
+const isSpecific = (candidate: Candidate) => Boolean(candidate.role) || candidate.points.some(personal);
+
 /**
  * Who a candidate is. The same email or social profile under a matching name is the same person. So is the one
  * person of that name with a role at the same organization, unless their own addresses differ or the same page
@@ -133,9 +136,11 @@ async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candi
           or(...candidate.points.map((point) => and(eq(contactPoints.channel, point.channel), eq(contactPoints.normalizedValue, point.normalizedValue)))),
         ),
       );
-    // Any erased address refuses the write, a phone or postal one too. The name was not kept, so there is no
-    // telling whether this candidate is the person who asked to be deleted.
-    if (held.some((row) => row.erasedAt)) return { action: "erased" };
+    // An erased address only one person reads refuses the write: the name was not kept, so there is no telling
+    // whether this candidate is the person who asked to be deleted. An erased main line, postal address or team
+    // mailbox says nothing about who the candidate is, since colleagues list it too: it stays erased and opted
+    // out (`insertContactPoint` stores nothing on it), and the rest of the candidate is matched as usual.
+    if (held.some((row) => row.erasedAt && personal(row))) return { action: "erased" };
     const holders = new Map<string, { matches: boolean; personal: boolean }>();
     for (const row of held) {
       if (!row.personId) continue;
@@ -264,8 +269,10 @@ export async function writePerson(
       await recordEvent(tx, ctx, { type: "person.refused", payload: { reason: "erased" } });
       return { outcome: "erased" };
     }
-    if (match.action === "review") {
-      // The same candidate seen before: wait on the open item, or apply what an operator decided about it.
+    if (match.action !== "create") {
+      // The same candidate seen before: wait on the open item, or apply what an operator decided about it. This
+      // comes before an automatic merge too, so a page that lists two entries in another order cannot merge
+      // them while the question is open or after it was answered.
       const key = candidateKey(candidate);
       const [earlier] = await tx
         .select()
@@ -273,18 +280,27 @@ export async function writePerson(
         .where(and(eq(entityReviewItems.tenantId, ctx.tenantId), eq(entityReviewItems.entityType, "person"), eq(entityReviewItems.candidateKey, key)))
         .orderBy(desc(entityReviewItems.createdAt), desc(entityReviewItems.id))
         .limit(1);
-      if (earlier?.status === "open") return { outcome: "review", reviewItemId: earlier.id, matchedIds: earlier.matchedIds };
-      if (earlier?.status === "rejected") return { outcome: "rejected", reviewItemId: earlier.id };
-      if (earlier?.resolvedEntityId) {
-        const [decided] = await tx
-          .select({ id: people.id })
-          .from(people)
-          .where(and(eq(people.tenantId, ctx.tenantId), eq(people.id, earlier.resolvedEntityId)));
-        if (decided) {
-          const stored = await storePerson(tx, ctx, candidate, decided.id, now, options.registry ?? entityTypeRegistry);
-          return { outcome: "merged", ...stored };
+      if (earlier?.status === "open") {
+        const matchedIds = match.action === "merge" ? [...new Set([...earlier.matchedIds, match.personId])] : earlier.matchedIds;
+        return { outcome: "review", reviewItemId: earlier.id, matchedIds };
+      }
+      // A bare name, with no role and no address of its own, is not enough to carry an answer to the next
+      // candidate of that name: an answer about one "Pat Kim" says nothing about another.
+      if (earlier && isSpecific(candidate)) {
+        if (earlier.status === "rejected") return { outcome: "rejected", reviewItemId: earlier.id };
+        if (earlier.resolvedEntityId) {
+          const [decided] = await tx
+            .select({ id: people.id })
+            .from(people)
+            .where(and(eq(people.tenantId, ctx.tenantId), eq(people.id, earlier.resolvedEntityId)));
+          if (decided) {
+            const stored = await storePerson(tx, ctx, candidate, decided.id, now, options.registry ?? entityTypeRegistry);
+            return { outcome: "merged", ...stored };
+          }
         }
       }
+    }
+    if (match.action === "review") {
       const [item] = await tx
         .insert(entityReviewItems)
         .values({
@@ -292,7 +308,7 @@ export async function writePerson(
           entityType: "person",
           reason: match.reason,
           candidate: input,
-          candidateKey: key,
+          candidateKey: candidateKey(candidate),
           matchedIds: match.matchedIds,
           createdBy: createdBy(ctx),
         })
