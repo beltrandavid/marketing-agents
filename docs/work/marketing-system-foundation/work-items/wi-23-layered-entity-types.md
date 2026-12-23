@@ -82,6 +82,13 @@ evidence:
     result: pass
     source: "npm run test (selectors 'msf WI-23')"
     limitations: "Local run of the whole suite at this revision after CodeRabbit's second review (368 tests passed, with lint and typecheck). Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
+  - scenarios: [WI-23-T07]
+    revision: "baa851b15fbf72079a0fe92c535a68ffe3f1eaa8"
+    date: "2026-12-23"
+    environment: "Local container, Node 22.24.0, Postgres 16.16 with PostGIS 3.4 installed from apt"
+    result: pass
+    source: "npm run test (selectors 'msf WI-23')"
+    limitations: "Local run of the whole suite at this revision (370 tests passed, with lint and typecheck). The new check on a sighting under an unapproved general type failed before the change. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
 ---
 
 # WI-23: Entity types inherit fields from industry layers and tenant layers
