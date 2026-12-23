@@ -1167,7 +1167,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1185,7 +1185,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1203,7 +1203,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1222,7 +1222,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1240,7 +1240,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1258,7 +1258,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1285,10 +1285,14 @@
             "name": "msf WI-21-T08"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
+            "date": "2026-12-23"
+          }
         }
       ],
-      "passes": false,
+      "passes": true,
       "complete": false
     },
     {
@@ -1402,7 +1406,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1420,7 +1424,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1438,7 +1442,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1456,7 +1460,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1474,7 +1478,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1501,10 +1505,14 @@
             "name": "msf WI-23-T07"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
+            "date": "2026-12-23"
+          }
         }
       ],
-      "passes": false,
+      "passes": true,
       "complete": false
     },
     {
@@ -1537,7 +1545,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1555,7 +1563,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1573,7 +1581,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1592,7 +1600,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
             "date": "2026-12-23"
           }
         },
@@ -1608,11 +1616,15 @@
             "name": "msf WI-24-T05"
           },
           "command": null,
-          "latestEvidence": null
+          "latestEvidence": {
+            "result": "pass",
+            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
+            "date": "2026-12-23"
+          }
         }
       ],
-      "passes": false,
-      "complete": false
+      "passes": true,
+      "complete": true
     }
   ]
 }
