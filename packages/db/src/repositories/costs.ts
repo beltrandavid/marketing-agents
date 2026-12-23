@@ -5,6 +5,7 @@ import { ValidationError, VersionConflictError } from "../errors";
 import { costEntries, runs, tenants } from "../schema";
 import { createdBy, refuse, requireTenant, type TenantContext } from "../tenant-context";
 import { recordEvent } from "./events";
+import { isToolStopped, openToolStop } from "./tool-stops";
 import { toFieldErrors } from "@marketing-agents/core";
 
 /**
@@ -15,10 +16,20 @@ import { toFieldErrors } from "@marketing-agents/core";
  * tenant's monthly cap, and for data vendors the platform-wide monthly cap, under locks taken in
  * a fixed order (platform, tenant, run), so concurrent calls cannot overspend. After the call,
  * `settleCost` records the difference between the actual and reserved amounts.
+ *
+ * The reservation is the most the call can cost, which the tool enforces with its provider. If a call
+ * still costs more, that maximum was wrong: the overrun is recorded in full and the tool stops for
+ * every tenant, so no further call can add to it.
  */
 
 /** The platform-wide data-vendor cap decided on 2026-12-20: $100 a month across all tenants. */
 export const DEFAULT_DATA_VENDOR_MONTHLY_CAP_USD = 100;
+
+/** The monthly cap a tenant gets when none is given. An admin can change it. */
+export const DEFAULT_TENANT_MONTHLY_CAP_USD = 100;
+
+/** The most any one run may be allowed to spend, whatever its caller asks for. */
+export const MAX_RUN_CAP_USD = 100;
 
 export type RunRow = typeof runs.$inferSelect;
 export type CostCategory = "model" | "data_vendor" | "send";
@@ -77,20 +88,22 @@ export function fromUnits(units: bigint): string {
 const usdSchema = z.number().nonnegative().finite();
 
 /**
- * This budget month's spend for the given filter. An adjustment counts in the month of the
- * reservation it settles, so a reservation made in one month and settled in the next cannot free
- * budget in the second month.
+ * Which cost entries (`e`, with `r` the reservation an adjustment settles) count in the budget month
+ * starting at `monthStart`. An adjustment that gives money back counts in its reservation's month, so
+ * settling last month's call cannot free budget in this one. An overrun counts in the month it is
+ * settled, because last month's total is never checked again and it would otherwise count nowhere.
  */
+const inBudgetMonth = (monthStart: SQL) => sql`
+  e.recorded_at >= ${monthStart}
+  AND (coalesce(r.recorded_at, e.recorded_at) >= ${monthStart} OR e.amount_usd > 0)`;
+
+/** This budget month's spend for the given filter. */
 async function monthSpendUnits(db: Queryable, filter: SQL, at: string): Promise<bigint> {
-  // The e.recorded_at bound is implied (an adjustment is recorded after its reservation) but lets
-  // the recorded_at indexes skip earlier months.
   const result = await db.execute<{ total: string }>(sql`
     SELECT coalesce(sum(e.amount_usd), 0)::text AS total
     FROM cost_entries e
     LEFT JOIN cost_entries r ON r.tenant_id = e.tenant_id AND r.id = e.reservation_id
-    WHERE ${filter}
-      AND e.recorded_at >= date_trunc('month', ${at}::timestamptz)
-      AND coalesce(r.recorded_at, e.recorded_at) >= date_trunc('month', ${at}::timestamptz)`);
+    WHERE ${filter} AND ${inBudgetMonth(sql`date_trunc('month', ${at}::timestamptz)`)}`);
   return toUnits(result.rows[0]!.total);
 }
 
@@ -107,6 +120,9 @@ export async function startRun(
   requireTenant(ctx, "startRun");
   if (!usdSchema.safeParse(input.costCapUsd).success) {
     throw new ValidationError([{ path: "costCapUsd", message: "A cap is a non-negative amount" }]);
+  }
+  if (input.costCapUsd > MAX_RUN_CAP_USD) {
+    throw new ValidationError([{ path: "costCapUsd", message: `A run may be capped at $${MAX_RUN_CAP_USD} at most` }]);
   }
   return db.transaction(async (tx) => {
     const [row] = await tx
@@ -222,6 +238,9 @@ export const reservationInputSchema = z
       .transform((id) => id.toLowerCase()),
     agent: z.string().min(1),
     category: z.enum(["model", "data_vendor", "send"]),
+    /** The billable tool about to be called. */
+    tool: z.string().min(1).max(200),
+    /** The most this call can cost. */
     amountUsd: usdSchema,
     /** Unique per tenant. Retrying with the same key and details returns the first reservation. */
     idempotencyKey: z
@@ -235,16 +254,20 @@ export const reservationInputSchema = z
 
 export type ReservationInput = z.input<typeof reservationInputSchema>;
 
+/** Reasons a call may not start that have nothing to do with an amount. */
+export type StopScope = "run_not_running" | "kill_switch" | "tool_stopped";
+const STOP_SCOPES: readonly string[] = ["run_not_running", "kill_switch", "tool_stopped"] satisfies StopScope[];
+
 export type ReservationResult =
   | { ok: true; reservationId: string; replayed: boolean }
   | {
       ok: false;
-      scope: "run" | "tenant_month" | "platform_data_vendor_month" | "run_not_running" | "kill_switch";
+      scope: "run" | "tenant_month" | "platform_data_vendor_month" | StopScope;
       capUsd: string | null;
       spentUsd: string | null;
     };
 
-/** Reserve the estimated cost of one billable call, or refuse with the cap that stops it. */
+/** Reserve the most one billable call can cost, or refuse with the cap or stop that prevents it. */
 export async function reserveCost(
   db: Database,
   ctx: TenantContext,
@@ -292,11 +315,11 @@ export async function reserveCost(
         spentUsd: spent === null ? null : fromUnits(spent),
       };
       await recordEvent(tx, ctx, {
-        type: scope === "run_not_running" || scope === "kill_switch" ? "cost.refused" : "cost.cap_reached",
+        type: STOP_SCOPES.includes(scope) ? "cost.refused" : "cost.cap_reached",
         runId: request.runId,
         subjectType: "run",
         subjectId: request.runId,
-        payload: { ...result, requestedUsd: fromUnits(amount), category: request.category, agent: request.agent },
+        payload: { ...result, requestedUsd: fromUnits(amount), category: request.category, tool: request.tool, agent: request.agent },
       });
       return result;
     };
@@ -306,6 +329,7 @@ export async function reserveCost(
     // A stopped run starts no new call, replays included. A call that already reached the provider
     // is past its reservation step, so it still records its output and settles.
     if (run!.status !== "running") return refuseAt("run_not_running", null, null);
+    if (await isToolStopped(tx, request.tool)) return refuseAt("tool_stopped", null, null);
 
     const [existing] = await tx
       .select()
@@ -318,6 +342,7 @@ export async function reserveCost(
         existing.runId === request.runId &&
         existing.agent === request.agent &&
         existing.category === request.category &&
+        existing.tool === request.tool &&
         toUnits(existing.amountUsd) === amount;
       if (!same) {
         throw new VersionConflictError(`Idempotency key ${request.idempotencyKey} was already used for a different cost entry`);
@@ -333,11 +358,9 @@ export async function reserveCost(
     const runCap = toUnits(run!.costCapUsd);
     if (runTotal + amount > runCap) return refuseAt("run", runCap, runTotal);
 
-    if (tenant?.cap !== null && tenant?.cap !== undefined) {
-      const monthTotal = await monthSpendUnits(tx, sql`e.tenant_id = ${ctx.tenantId}`, budgetAt);
-      const tenantCap = toUnits(tenant.cap);
-      if (monthTotal + amount > tenantCap) return refuseAt("tenant_month", tenantCap, monthTotal);
-    }
+    const monthTotal = await monthSpendUnits(tx, sql`e.tenant_id = ${ctx.tenantId}`, budgetAt);
+    const tenantCap = toUnits(tenant!.cap);
+    if (monthTotal + amount > tenantCap) return refuseAt("tenant_month", tenantCap, monthTotal);
 
     if (request.category === "data_vendor") {
       // The one aggregate that spans tenants: a platform-wide sum, returning no tenant's records.
@@ -352,6 +375,7 @@ export async function reserveCost(
         runId: request.runId,
         agent: request.agent,
         category: request.category,
+        tool: request.tool,
         entryType: "reservation",
         amountUsd: fromUnits(amount),
         idempotencyKey: request.idempotencyKey,
@@ -364,7 +388,7 @@ export async function reserveCost(
       runId: request.runId,
       subjectType: "cost_entry",
       subjectId: row!.id,
-      payload: { amountUsd: fromUnits(amount), category: request.category, agent: request.agent },
+      payload: { amountUsd: fromUnits(amount), category: request.category, tool: request.tool, agent: request.agent },
     });
     return { ok: true, reservationId: row!.id, replayed: false };
   });
@@ -378,7 +402,8 @@ export interface SettlementResult {
 /**
  * Record the actual cost of a reserved call. Settling the same reservation twice is a no-op.
  * The provider has already charged, so an actual cost above the reservation is recorded in full,
- * with a `cost.overrun` event; the caller then stops the run (the metered workflow halts it).
+ * with a `cost.overrun` event, and the tool is stopped for every tenant in the same transaction. The
+ * caller then stops the run (the metered workflow halts it).
  */
 export async function settleCost(
   db: Database,
@@ -408,6 +433,7 @@ export async function settleCost(
         runId: reservation.runId,
         agent: reservation.agent,
         category: reservation.category,
+        tool: reservation.tool,
         entryType: "adjustment",
         amountUsd: fromUnits(difference),
         reservationId,
@@ -444,8 +470,9 @@ export async function settleCost(
         runId: reservation.runId ?? undefined,
         subjectType: "cost_entry",
         subjectId: reservationId,
-        payload: { reservedUsd: reservation.amountUsd, actualUsd: fromUnits(actual), overrunUsd, agent: reservation.agent },
+        payload: { reservedUsd: reservation.amountUsd, actualUsd: fromUnits(actual), overrunUsd, tool: reservation.tool, agent: reservation.agent },
       });
+      await openToolStop(tx, ctx, reservation.tool, "cost_overrun", reservation.runId ?? undefined);
     }
     return { overrunUsd };
   });
@@ -464,29 +491,26 @@ export async function runSpendUsd(db: Queryable, ctx: TenantContext, runId: stri
 /** This month's spend for the caller's tenant, by agent and category, for the console. */
 export async function monthlyCostSummary(db: Queryable, ctx: TenantContext) {
   requireTenant(ctx, "monthlyCostSummary");
-  // Same budget-month rule as the caps: an adjustment counts in its reservation's month.
+  // The same budget-month rule as the caps.
   const result = await db.execute<{ agent: string; category: string; totalUsd: string }>(sql`
     SELECT e.agent, e.category, sum(e.amount_usd)::numeric(12,4)::text AS "totalUsd"
     FROM cost_entries e
     LEFT JOIN cost_entries r ON r.tenant_id = e.tenant_id AND r.id = e.reservation_id
     WHERE e.tenant_id = ${ctx.tenantId}
-      AND e.recorded_at >= date_trunc('month', now())
-      AND coalesce(r.recorded_at, e.recorded_at) >= date_trunc('month', now())
+      AND ${inBudgetMonth(sql`date_trunc('month', now())`)}
     GROUP BY e.agent, e.category
     ORDER BY e.agent, e.category`);
   return result.rows;
 }
 
+export type CallGate = { open: true } | { open: false; scope: StopScope };
+
 /**
- * Whether a reserved call may still start: the tenant's kill switch is off and the run has not
- * been halted or failed. Checked right before the provider is called, under the tenant cost lock, so a switch
- * engaged after the reservation (for example while a worker was down) still stops the call.
+ * Whether a reserved call may still start. Checked right before the provider is called, under the
+ * tenant cost lock, so a switch engaged, a run halted, or a tool stopped after the reservation (for
+ * example while a worker was down) still stops the call.
  */
-export async function callGate(
-  db: Database,
-  ctx: TenantContext,
-  runId: string,
-): Promise<{ open: true } | { open: false; scope: "kill_switch" | "run_not_running" }> {
+export async function callGate(db: Database, ctx: TenantContext, call: { runId: string; tool: string }): Promise<CallGate> {
   requireTenant(ctx, "callGate");
   return db.transaction(async (tx) => {
     await lockTenantCosts(tx, ctx.tenantId);
@@ -495,10 +519,11 @@ export async function callGate(
     const [run] = await tx
       .select({ status: runs.status })
       .from(runs)
-      .where(and(eq(runs.tenantId, ctx.tenantId), eq(runs.id, runId.toLowerCase())));
+      .where(and(eq(runs.tenantId, ctx.tenantId), eq(runs.id, call.runId.toLowerCase())));
     // A halt or failure stops calls already reserved. A cap does not: those reservations fit
     // within the cap, and a completed shared run may still have reserved calls in flight.
     if (!run || run.status === "halted" || run.status === "failed") return { open: false, scope: "run_not_running" };
+    if (await isToolStopped(tx, call.tool)) return { open: false, scope: "tool_stopped" };
     return { open: true };
   });
 }

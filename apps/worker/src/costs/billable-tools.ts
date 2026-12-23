@@ -9,22 +9,26 @@ import type { CostCategory } from "@marketing-agents/db";
 export interface BillableTool<Input = unknown, Output = unknown> {
   name: string;
   category: CostCategory;
-  /** The most one call can cost; reserved before the call. A call that costs more halts its run. */
-  estimateUsd: number;
+  /**
+   * The most one call can cost; reserved before the call. The tool must hold its provider to it (a
+   * token limit, a result limit, a spend limit on the request), using `context.maxUsd`. A call that
+   * still costs more halts its run and stops the tool for every tenant until an admin clears it.
+   */
+  maxUsd: number;
   /**
    * True only when the provider itself drops a repeated request with the same idempotency key.
    * Otherwise a call interrupted mid-flight (a worker crash) is not retried, because the provider
    * may already have charged for it.
    */
   providerDeduplicates?: boolean;
-  call: (input: Input, context: { idempotencyKey: string }) => Promise<{ output: Output; costUsd: number }>;
+  call: (input: Input, context: { idempotencyKey: string; maxUsd: number }) => Promise<{ output: Output; costUsd: number }>;
 }
 
 const registry = new Map<string, BillableTool>();
 
 export function registerBillableTool<Input, Output>(tool: BillableTool<Input, Output>): void {
   if (!/^[a-z][a-z0-9_.-]*$/.test(tool.name)) throw new Error(`Invalid tool name: ${tool.name}`);
-  if (!(tool.estimateUsd >= 0)) throw new Error(`Tool ${tool.name} needs a non-negative estimate`);
+  if (!(tool.maxUsd >= 0)) throw new Error(`Tool ${tool.name} needs a non-negative maximum cost`);
   registry.set(tool.name, tool as BillableTool);
 }
 

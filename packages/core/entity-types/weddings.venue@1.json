@@ -1,0 +1,97 @@
+{
+  "key": "weddings.venue",
+  "version": 1,
+  "parent": "weddings.business@1",
+  "entity": "organization",
+  "label": "Wedding venue",
+  "fields": [
+    {
+      "key": "guestCapacity",
+      "type": "number",
+      "label": "Guest capacity"
+    },
+    {
+      "key": "venueStyle",
+      "type": "enum_list",
+      "label": "Venue style",
+      "values": [
+        "ballroom",
+        "barn",
+        "beach",
+        "estate",
+        "garden",
+        "hotel",
+        "industrial",
+        "restaurant",
+        "rooftop",
+        "vineyard"
+      ]
+    },
+    {
+      "key": "indoorOutdoor",
+      "type": "enum",
+      "label": "Indoor or outdoor",
+      "values": [
+        "indoor",
+        "outdoor",
+        "both"
+      ]
+    },
+    {
+      "key": "inHouseCoordination",
+      "type": "boolean",
+      "label": "In-house coordination"
+    },
+    {
+      "key": "preferredVendorListUrl",
+      "type": "url",
+      "label": "Preferred vendor list page"
+    }
+  ],
+  "roles": [
+    {
+      "name": "Venue Manager",
+      "titles": [
+        "Venue Director",
+        "Director of Venue Operations"
+      ],
+      "function": "operations",
+      "seniority": "manager",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "Director of Events",
+      "titles": [
+        "Events Director",
+        "Director of Catering and Events"
+      ],
+      "function": "events",
+      "seniority": "director",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "Event Coordinator",
+      "titles": [
+        "Wedding Coordinator",
+        "Events Coordinator",
+        "Event Manager",
+        "Events Manager"
+      ],
+      "function": "events",
+      "seniority": "staff",
+      "decisionRole": "influencer"
+    },
+    {
+      "name": "Sales Manager",
+      "titles": [
+        "Wedding Sales Manager",
+        "Event Sales Manager",
+        "Director of Sales",
+        "Catering Sales Manager"
+      ],
+      "function": "sales",
+      "seniority": "manager",
+      "decisionRole": "influencer"
+    }
+  ]
+}

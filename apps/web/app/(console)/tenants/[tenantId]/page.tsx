@@ -12,6 +12,7 @@ import { db } from "../../../../lib/db";
 import { operatorContext, requireOperator } from "../../../../lib/session";
 import { setKillSwitchAction } from "./actions";
 import { ImportContractForm } from "./import-form";
+import { LimitsForm } from "./limits-form";
 
 export default async function TenantPage({ params }: { params: Promise<{ tenantId: string }> }) {
   const operator = await requireOperator();
@@ -34,8 +35,8 @@ export default async function TenantPage({ params }: { params: Promise<{ tenantI
       </p>
       <h1>{tenant.name}</h1>
       <p className="muted">
-        {tenant.slug} · {tenant.status}
-        {tenant.monthlyCostCapUsd ? ` · monthly cap $${Number(tenant.monthlyCostCapUsd).toFixed(2)}` : " · no monthly cap"}
+        {tenant.slug} · {tenant.status} · monthly cap ${Number(tenant.monthlyCostCapUsd).toFixed(2)} · roles stay active for{" "}
+        {tenant.freshnessDays} days after a source lists them
       </p>
 
       <section className="card stack" aria-labelledby="kill-switch">
@@ -52,6 +53,19 @@ export default async function TenantPage({ params }: { params: Promise<{ tenantI
           </form>
         ) : (
           <p className="muted">Only an admin can change it.</p>
+        )}
+      </section>
+
+      <section className="card stack" aria-labelledby="limits">
+        <h2 id="limits">Limits</h2>
+        <p className="muted">
+          Billable calls for this tenant stop when the month&apos;s spend reaches the cap. A role is shown as active only
+          while a source has listed it within the number of days below; after that it is shown as unknown.
+        </p>
+        {operator.role === "admin" ? (
+          <LimitsForm tenantId={tenant.id} monthlyCostCapUsd={tenant.monthlyCostCapUsd} freshnessDays={tenant.freshnessDays} />
+        ) : (
+          <p className="muted">Only an admin can change them.</p>
         )}
       </section>
 
@@ -89,6 +103,9 @@ export default async function TenantPage({ params }: { params: Promise<{ tenantI
         <p>
           {counts.organizations} organizations · {counts.people} people · {counts.contactPoints} contact points · {counts.leads}{" "}
           leads · {counts.openReviews} awaiting identity review
+        </p>
+        <p>
+          <Link href={`/tenants/${tenant.id}/organizations`}>Organizations and account maps</Link>
         </p>
       </section>
 

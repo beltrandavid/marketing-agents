@@ -1,0 +1,139 @@
+{
+  "key": "business_services.company",
+  "version": 1,
+  "entity": "organization",
+  "label": "Service business",
+  "description": "A business that buys services such as marketing, for tenants that sell to other businesses.",
+  "fields": [
+    {
+      "key": "servicesOffered",
+      "type": "text_list",
+      "label": "Services it offers"
+    },
+    {
+      "key": "serviceAreas",
+      "type": "text_list",
+      "label": "Service areas",
+      "description": "Places the business says it serves, as written."
+    },
+    {
+      "key": "employeeCount",
+      "type": "number",
+      "label": "Employees",
+      "evidenceRequired": true
+    },
+    {
+      "key": "locationCount",
+      "type": "number",
+      "label": "Locations"
+    },
+    {
+      "key": "foundedYear",
+      "type": "number",
+      "label": "Founded in"
+    },
+    {
+      "key": "runsPaidAds",
+      "type": "boolean",
+      "label": "Runs paid ads",
+      "evidenceRequired": true
+    },
+    {
+      "key": "marketingNeeds",
+      "type": "enum_list",
+      "label": "Observed marketing gaps",
+      "values": [
+        "no_website",
+        "outdated_website",
+        "no_online_booking",
+        "few_reviews",
+        "inactive_social",
+        "no_visible_ads"
+      ],
+      "evidenceRequired": true
+    },
+    {
+      "key": "hiringForMarketing",
+      "type": "boolean",
+      "label": "Hiring for marketing",
+      "evidenceRequired": true
+    }
+  ],
+  "roles": [
+    {
+      "name": "Owner",
+      "titles": [
+        "Founder",
+        "Co-Founder",
+        "Co-Owner",
+        "President",
+        "Principal",
+        "Managing Partner"
+      ],
+      "function": "executive",
+      "seniority": "owner",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "Chief Executive Officer",
+      "titles": [
+        "CEO"
+      ],
+      "function": "executive",
+      "seniority": "executive",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "Chief Marketing Officer",
+      "titles": [
+        "CMO",
+        "Head of Marketing",
+        "VP of Marketing",
+        "VP Marketing",
+        "Vice President of Marketing"
+      ],
+      "function": "marketing",
+      "seniority": "executive",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "Marketing Manager",
+      "titles": [
+        "Marketing Director",
+        "Director of Marketing"
+      ],
+      "function": "marketing",
+      "seniority": "manager",
+      "decisionRole": "influencer"
+    },
+    {
+      "name": "Operations Manager",
+      "titles": [
+        "Director of Operations",
+        "General Manager",
+        "GM",
+        "Office Manager"
+      ],
+      "function": "operations",
+      "seniority": "manager",
+      "decisionRole": "influencer"
+    }
+  ],
+  "fitCriteria": [
+    {
+      "criterion": "Visible marketing gap",
+      "weight": 0.4,
+      "description": "Cited evidence of something the offer would fix."
+    },
+    {
+      "criterion": "Able to buy",
+      "weight": 0.3,
+      "description": "Size, locations, or activity that suggest a budget."
+    },
+    {
+      "criterion": "Reachable decision maker",
+      "weight": 0.3,
+      "description": "A named owner or marketing lead with a published business route."
+    }
+  ]
+}

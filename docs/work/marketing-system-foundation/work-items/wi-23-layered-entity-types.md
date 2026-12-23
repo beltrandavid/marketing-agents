@@ -1,10 +1,10 @@
 ---
 id: WI-23
 title: Entity types inherit fields from industry layers and tenant layers
-status: planned
+status: in-progress
 tier: mvp
-owner: unassigned
-delivery_group: PG-03
+owner: claude
+delivery_group: PG-08
 requirements: &id001
 - REQ-028
 depends_on:
@@ -18,30 +18,35 @@ tests:
 - id: WI-23-T01
   requirements: *id001
   kind: unit
+  path: ../../../../packages/core/src/entity-types/entity-types.test.ts
   selector:
     runner: vitest
     name: msf WI-23-T01
 - id: WI-23-T02
   requirements: *id001
   kind: unit
+  path: ../../../../packages/core/src/entity-types/entity-types.test.ts
   selector:
     runner: vitest
     name: msf WI-23-T02
 - id: WI-23-T03
   requirements: *id001
   kind: integration
+  path: ../../../../packages/db/src/entity-types.test.ts
   selector:
     runner: vitest
     name: msf WI-23-T03
 - id: WI-23-T04
   requirements: *id001
   kind: integration
+  path: ../../../../packages/db/src/entity-types.test.ts
   selector:
     runner: vitest
     name: msf WI-23-T04
 - id: WI-23-T05
   requirements: *id001
   kind: integration
+  path: ../../../../packages/db/src/entity-types.test.ts
   selector:
     runner: vitest
     name: msf WI-23-T05
@@ -55,17 +60,17 @@ evidence: []
 
 ## Current state
 
-- **Blockers:** None. Starts once PG-02 merges.
-- **Next action:** Read the required reading, then write WI-23-T01 for layer resolution.
+- **Blockers:** None.
+- **Next action:** Get the PG-08 pull request through CI and the adversarial review, then record evidence at its merge commit. WI-23-T06 is the owner's manual check.
 - **Required reading:** Read the ordered metadata links before implementing.
 
 ## Who
 
-Admins add or change industry layers by pull request; operators edit a tenant's layer and upgrade its pin; Discovery writes typed entities. Owner unassigned.
+Admins add or change industry layers by pull request; operators edit a tenant's layer and upgrade its pin; Discovery writes typed entities. Implemented by Claude; reviewed by the owner.
 
 ## What
 
-Delivers REQ-028: the layer format and its validator, resolution to a zod schema, the `entity_schema` contract kind, `entity_type` and `attributes` on organizations, people, and leads in the PG-03 migration, validated attribute writes with field provenance, pin upgrades with a list of records that would fail, and a console editor for the tenant layer. Ships the first industry layers for the current tenants: weddings (business, venue, planner, photographer), business services targets for the agency tenant, and automotive retail (dealer group, franchised dealer, independent dealer), including role taxonomies. Excludes editing industry layers in the console.
+Delivers REQ-028: the layer format and its validator, resolution to a zod schema, the `entity_schema` contract kind, `entity_type` and `attributes` on organizations, people, and leads in the PG-08 migration, validated attribute writes with field provenance, pin upgrades with a list of records that would fail, and a console editor for the tenant layer. Ships the first industry layers for the current tenants: weddings (business, venue, planner, photographer), business services targets for the agency tenant, and automotive retail (dealer group, franchised dealer, independent dealer), including role taxonomies. Excludes editing industry layers in the console.
 
 ## When
 
@@ -73,7 +78,10 @@ After PG-02 merges and before WI-21 and WI-06, which use entity types and role t
 
 ## Where
 
-Planned: `packages/core/entity-types/` (layer files and resolver), `packages/core/src/contracts/` (`entity_schema` kind, AudienceSpec target type), the PG-03 migration in `packages/db/migrations/`, `packages/db/src/repositories/entities.ts`, and a tenant-layer editor under `apps/web/app/(console)/`.
+- Layer files in `packages/core/entity-types/`, listed in `packages/core/src/entity-types/registry.ts`; the format in `layer.ts`; resolution, attribute checks, and title mapping in `resolve.ts`.
+- The `entity_schema` contract kind and AudienceSpec's `targetEntityType` in `packages/core/src/contracts/`.
+- `packages/db/src/repositories/entity-types.ts` (active version, preview, approval rules, attribute writes), used by `contracts.ts`, `entities.ts`, `people.ts`, and `employments.ts`. Columns come from migration 0005.
+- The preview, resolved type, and editor on the contract page under `apps/web/app/(console)/tenants/[tenantId]/contracts/`.
 
 ## How
 
@@ -106,7 +114,7 @@ Follow the design's entity types section. Resolution order is base, industry anc
 
 - **Preconditions/input:** A tenant pinned to `weddings.venue` version 1 with stored records, and version 2 making a new field required.
 - **Action:** Publish version 2 and a new version of its parent `weddings.business`, write a record, then preview and apply the upgrade.
-- **Expected result:** Writes still validate against version 1 and its pinned parent; the preview lists records missing the new field; applying moves the pin and writes an event.
+- **Expected result:** Writes still validate against version 1 and its pinned parent, also while a draft naming version 2 is saved; the preview lists records missing the new field; approving without the count the preview showed is refused; approving with it moves the pin and writes an event, after which new records need the field and the stored ones can still be filled in.
 - **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-23-T04`.
 
 ### WI-23-T05: An upgrade that drops a targeted role is blocked
@@ -125,9 +133,10 @@ Follow the design's entity types section. Resolution order is base, industry anc
 
 ## Delivery
 
-- **Implementation:** Not started. Delivery group: PG-03.
-- **Pull request:** Not opened yet.
+- **Implementation:** Implemented in the PG-08 pull request. Delivery group: PG-08.
+- **Pull request:** Recorded when the PG-08 pull request opens.
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
-- **Documentation:** Update the platform and prospect-discovery feature entries when delivered.
-- **Remaining limitations:** Industry layers change only by pull request.
+- **Documentation:** The platform and prospect-discovery feature entries describe what is implemented.
+- **Database changes:** Recorded on WI-21, which shares migration 0005.
+- **Remaining limitations:** Industry layers change only by pull request, and a published version is never edited or removed. The first layers' fields, role titles, and fit criteria were drafted from model knowledge of each industry and should be corrected by new versions once discovery shows what sources actually publish. The tenant-layer editor is the contract form: inherited fields are hidden or required with checkboxes, while added fields and value changes are edited as JSON. Fit criteria are resolved and stored but nothing scores with them until WI-07. An upgrade lists at most the first 100 records that do not fit. No expression indexes on attributes yet.

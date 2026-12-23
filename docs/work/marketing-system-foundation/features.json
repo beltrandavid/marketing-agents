@@ -33,23 +33,6 @@
       "pullRequest": "https://github.com/videofactsai/marketing-agents/pull/2"
     },
     {
-      "id": "PG-03",
-      "title": "Prospect discovery end to end",
-      "repository": "videofactsai/marketing-agents",
-      "step": 3,
-      "tier": "mvp",
-      "depends_on": [
-        "PG-02"
-      ],
-      "members": [
-        "WI-06",
-        "WI-07",
-        "WI-21",
-        "WI-23"
-      ],
-      "pullRequest": null
-    },
-    {
       "id": "PG-04",
       "title": "Onboarding, gateway, and approvals",
       "repository": "videofactsai/marketing-agents",
@@ -65,10 +48,42 @@
       "pullRequest": null
     },
     {
+      "id": "PG-08",
+      "title": "Entity types, account maps, and cost stops",
+      "repository": "videofactsai/marketing-agents",
+      "step": 3,
+      "tier": "mvp",
+      "depends_on": [
+        "PG-02"
+      ],
+      "members": [
+        "WI-21",
+        "WI-23",
+        "WI-24"
+      ],
+      "pullRequest": null
+    },
+    {
+      "id": "PG-03",
+      "title": "Prospect discovery end to end",
+      "repository": "videofactsai/marketing-agents",
+      "step": 4,
+      "tier": "mvp",
+      "depends_on": [
+        "PG-02",
+        "PG-08"
+      ],
+      "members": [
+        "WI-06",
+        "WI-07"
+      ],
+      "pullRequest": null
+    },
+    {
       "id": "PG-05",
       "title": "Outreach and inbound response",
       "repository": "videofactsai/marketing-agents",
-      "step": 4,
+      "step": 5,
       "tier": "mvp",
       "depends_on": [
         "PG-03",
@@ -84,7 +99,7 @@
       "id": "PG-07",
       "title": "Imported outcome signals and propensity scores",
       "repository": "videofactsai/marketing-agents",
-      "step": 4,
+      "step": 5,
       "tier": "fast-follow",
       "depends_on": [
         "PG-03"
@@ -98,7 +113,7 @@
       "id": "PG-06",
       "title": "Measurement and weekly report",
       "repository": "videofactsai/marketing-agents",
-      "step": 5,
+      "step": 6,
       "tier": "mvp",
       "depends_on": [
         "PG-05"
@@ -502,7 +517,9 @@
       "delivery_group": "PG-03",
       "depends_on": [
         "WI-04",
-        "WI-21"
+        "WI-21",
+        "WI-23",
+        "WI-24"
       ],
       "requirements": [
         "REQ-008"
@@ -778,6 +795,20 @@
           "selector": {
             "runner": "vitest",
             "name": "msf WI-10-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-10-T03",
+          "kind": "unit",
+          "requirements": [
+            "REQ-013"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-10-T03"
           },
           "command": null,
           "latestEvidence": null
@@ -1110,8 +1141,8 @@
       "title": "Account maps show each organization's people by role, with active status",
       "file": "docs/work/marketing-system-foundation/work-items/wi-21-account-maps-activity.md",
       "tier": "mvp",
-      "status": "planned",
-      "delivery_group": "PG-03",
+      "status": "in-progress",
+      "delivery_group": "PG-08",
       "depends_on": [
         "WI-04",
         "WI-05",
@@ -1128,7 +1159,7 @@
           "requirements": [
             "REQ-025"
           ],
-          "path": null,
+          "path": "packages/db/src/account-maps.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-21-T01"
@@ -1142,7 +1173,7 @@
           "requirements": [
             "REQ-025"
           ],
-          "path": null,
+          "path": "packages/core/src/entity-types/entity-types.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-21-T02"
@@ -1156,7 +1187,7 @@
           "requirements": [
             "REQ-026"
           ],
-          "path": null,
+          "path": "packages/core/src/entities/status.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-21-T03"
@@ -1171,7 +1202,7 @@
             "REQ-025",
             "REQ-026"
           ],
-          "path": null,
+          "path": "packages/db/src/account-maps.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-21-T04"
@@ -1185,7 +1216,7 @@
           "requirements": [
             "REQ-026"
           ],
-          "path": null,
+          "path": "packages/db/src/account-maps.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-21-T05"
@@ -1199,7 +1230,7 @@
           "requirements": [
             "REQ-026"
           ],
-          "path": null,
+          "path": "packages/db/src/account-maps.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-21-T06"
@@ -1286,6 +1317,20 @@
           "selector": null,
           "command": null,
           "latestEvidence": null
+        },
+        {
+          "id": "WI-22-T05",
+          "kind": "unit",
+          "requirements": [
+            "REQ-027"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-22-T05"
+          },
+          "command": null,
+          "latestEvidence": null
         }
       ],
       "passes": false,
@@ -1296,8 +1341,8 @@
       "title": "Entity types inherit fields from industry layers and tenant layers",
       "file": "docs/work/marketing-system-foundation/work-items/wi-23-layered-entity-types.md",
       "tier": "mvp",
-      "status": "planned",
-      "delivery_group": "PG-03",
+      "status": "in-progress",
+      "delivery_group": "PG-08",
       "depends_on": [
         "WI-04"
       ],
@@ -1311,7 +1356,7 @@
           "requirements": [
             "REQ-028"
           ],
-          "path": null,
+          "path": "packages/core/src/entity-types/entity-types.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-23-T01"
@@ -1325,7 +1370,7 @@
           "requirements": [
             "REQ-028"
           ],
-          "path": null,
+          "path": "packages/core/src/entity-types/entity-types.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-23-T02"
@@ -1339,7 +1384,7 @@
           "requirements": [
             "REQ-028"
           ],
-          "path": null,
+          "path": "packages/db/src/entity-types.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-23-T03"
@@ -1353,7 +1398,7 @@
           "requirements": [
             "REQ-028"
           ],
-          "path": null,
+          "path": "packages/db/src/entity-types.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-23-T04"
@@ -1367,7 +1412,7 @@
           "requirements": [
             "REQ-028"
           ],
-          "path": null,
+          "path": "packages/db/src/entity-types.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-23-T05"
@@ -1383,6 +1428,83 @@
           ],
           "path": null,
           "selector": null,
+          "command": null,
+          "latestEvidence": null
+        }
+      ],
+      "passes": false,
+      "complete": false
+    },
+    {
+      "id": "WI-24",
+      "title": "Paid calls stop at a tool's maximum cost, and spending decisions belong to operators",
+      "file": "docs/work/marketing-system-foundation/work-items/wi-24-cost-stops-operator-decisions.md",
+      "tier": "mvp",
+      "status": "in-progress",
+      "delivery_group": "PG-08",
+      "depends_on": [
+        "WI-04",
+        "WI-05"
+      ],
+      "requirements": [
+        "REQ-015",
+        "REQ-004"
+      ],
+      "scenarios": [
+        {
+          "id": "WI-24-T01",
+          "kind": "integration",
+          "requirements": [
+            "REQ-015"
+          ],
+          "path": "packages/db/src/cost-stops.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-24-T01"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-24-T02",
+          "kind": "integration",
+          "requirements": [
+            "REQ-015"
+          ],
+          "path": "apps/worker/src/workflows/metered-run.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-24-T02"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-24-T03",
+          "kind": "integration",
+          "requirements": [
+            "REQ-015"
+          ],
+          "path": "packages/db/src/cost-stops.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-24-T03"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-24-T04",
+          "kind": "integration",
+          "requirements": [
+            "REQ-015",
+            "REQ-004"
+          ],
+          "path": "packages/db/src/cost-stops.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-24-T04"
+          },
           "command": null,
           "latestEvidence": null
         }

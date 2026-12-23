@@ -1,8 +1,19 @@
+import {
+  contractKinds,
+  decisionRoles,
+  deliverabilityStatuses,
+  employmentStatuses,
+  jobFunctions,
+  organizationStatuses,
+  roleObservationKinds,
+  seniorities,
+} from "@marketing-agents/core";
 import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
   check,
+  customType,
   foreignKey,
   index,
   integer,
@@ -17,12 +28,30 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+export interface GeoPoint {
+  lat: number;
+  lng: number;
+}
+
+/** PostGIS `geography(Point, 4326)`: distances on it are in meters. Read back from the driver's EWKB hex. */
+const geographyPoint = customType<{ data: GeoPoint; driverData: string }>({
+  dataType: () => "geography(Point, 4326)",
+  toDriver: ({ lat, lng }) => `SRID=4326;POINT(${lng} ${lat})`,
+  fromDriver: (hex) => {
+    const bytes = Buffer.from(hex, "hex");
+    const little = bytes[0] === 1;
+    const at = (offset: number) => (little ? bytes.readDoubleLE(offset) : bytes.readDoubleBE(offset));
+    // 1 byte order, 4 type, 4 SRID (always stored for geography), then longitude and latitude.
+    return { lng: at(9), lat: at(17) };
+  },
+});
+
 /**
  * Application schema. Rules from the Database Guide:
  * - every tenant-owned table has a non-null tenant_id, and business-record unique keys include it;
  * - child rows reference parents through (tenant_id, id), so a row cannot point into another tenant;
  * - consent_records, suppressions, events, cost_entries, and field_provenance are insert-only
- *   (enforced by triggers in migration 0001).
+ *   (enforced by triggers in migrations 0001 and 0006; erase_person is the one recorded exception).
  */
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -34,12 +63,15 @@ export const tenants = pgTable("tenants", {
   name: text("name").notNull(),
   status: text("status", { enum: ["active", "paused"] }).notNull().default("active"),
   killSwitch: boolean("kill_switch").notNull().default(false),
-  monthlyCostCapUsd: numeric("monthly_cost_cap_usd", { precision: 12, scale: 4 }),
+  /** Every tenant has a cap; the default is in dollars and an admin can change it. */
+  monthlyCostCapUsd: numeric("monthly_cost_cap_usd", { precision: 12, scale: 4 }).notNull().default("100"),
+  /** How many days one source observation keeps a role active (REQ-026). */
+  freshnessDays: integer("freshness_days").notNull().default(90),
   createdBy: text("created_by").notNull(),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   version: integer("version").notNull().default(1),
-});
+}, (t) => [check("tenants_freshness_positive", sql`${t.freshnessDays} > 0`)]);
 
 /**
  * Operator sign-in tables, in the shape Better Auth's Drizzle adapter expects (user, session,
@@ -123,11 +155,15 @@ export const contracts = pgTable(
   {
     tenantId: tenantId().references(() => tenants.id),
     contractId: uuid("contract_id").notNull(),
-    kind: text("kind", { enum: ["business_profile", "brand_voice", "audience_spec", "offer", "campaign"] }).notNull(),
+    kind: text("kind", { enum: contractKinds }).notNull(),
+    /** For kinds of which a tenant has one per subject: an `entity_schema`'s entity type key. Null for other kinds. */
+    lookupKey: text("lookup_key"),
     createdAt: createdAt(),
   },
   (t) => [
     primaryKey({ columns: [t.tenantId, t.contractId] }),
+    uniqueIndex("contracts_lookup_key").on(t.tenantId, t.kind, t.lookupKey).where(sql`${t.lookupKey} IS NOT NULL`),
+    check("contracts_entity_schema_lookup", sql`(${t.kind} = 'entity_schema') = (${t.lookupKey} IS NOT NULL)`),
     unique("contracts_tenant_id_kind_key").on(t.tenantId, t.contractId, t.kind),
   ],
 );
@@ -137,7 +173,7 @@ export const contractVersions = pgTable(
   {
     tenantId: tenantId().references(() => tenants.id),
     contractId: uuid("contract_id").notNull(),
-    kind: text("kind", { enum: ["business_profile", "brand_voice", "audience_spec", "offer", "campaign"] }).notNull(),
+    kind: text("kind", { enum: contractKinds }).notNull(),
     version: integer("version").notNull(),
     schemaVersion: integer("schema_version").notNull(),
     data: jsonb("data").notNull(),
@@ -169,6 +205,15 @@ export const organizations = pgTable(
     normalizedDomain: text("normalized_domain"),
     registryId: text("registry_id"),
     placeId: text("place_id"),
+    address: text("address"),
+    location: geographyPoint("location"),
+    status: text("status", { enum: organizationStatuses }).notNull().default("unknown"),
+    /** When a source last showed the status. */
+    statusVerifiedAt: timestamp("status_verified_at", { withTimezone: true }),
+    /** The layered entity type (REQ-028), such as `weddings.venue`; null when none is set. */
+    entityType: text("entity_type"),
+    /** Values of the type's fields, validated against the tenant's resolved type. */
+    attributes: jsonb("attributes").$type<Record<string, unknown>>().notNull().default({}),
     createdBy: text("created_by").notNull(),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -180,6 +225,9 @@ export const organizations = pgTable(
     uniqueIndex("organizations_registry_key").on(t.tenantId, t.registryId).where(sql`${t.registryId} IS NOT NULL`),
     uniqueIndex("organizations_place_key").on(t.tenantId, t.placeId).where(sql`${t.placeId} IS NOT NULL`),
     index("organizations_name_idx").on(t.tenantId, t.normalizedName),
+    index("organizations_entity_type_idx").on(t.tenantId, t.entityType),
+    index("organizations_location_idx").using("gist", t.location),
+    check("organizations_attributes_typed", sql`${t.entityType} IS NOT NULL OR ${t.attributes} = '{}'::jsonb`),
   ],
 );
 
@@ -188,9 +236,18 @@ export const people = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     tenantId: tenantId().references(() => tenants.id),
+    /** Superseded by employments; kept until a later migration removes it. New code reads roles from employments. */
     organizationId: uuid("organization_id"),
     fullName: text("full_name").notNull(),
+    normalizedName: text("normalized_name").notNull(),
+    /** First initial and last word, shared by a name and its variants (see personMatchKey). */
+    matchKey: text("match_key").notNull(),
+    /** Superseded by employments, as organization_id is. */
     roleTitle: text("role_title"),
+    /** The layered entity type (REQ-028), such as `weddings.venue`; null when none is set. */
+    entityType: text("entity_type"),
+    /** Values of the type's fields, validated against the tenant's resolved type. */
+    attributes: jsonb("attributes").$type<Record<string, unknown>>().notNull().default({}),
     createdBy: text("created_by").notNull(),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -198,7 +255,99 @@ export const people = pgTable(
   },
   (t) => [
     unique("people_tenant_id_key").on(t.tenantId, t.id),
+    index("people_match_idx").on(t.tenantId, t.matchKey),
+    check("people_attributes_typed", sql`${t.entityType} IS NOT NULL OR ${t.attributes} = '{}'::jsonb`),
     foreignKey({ name: "people_organization_id_fk", columns: [t.tenantId, t.organizationId], foreignColumns: [organizations.tenantId, organizations.id] }),
+  ],
+);
+
+/** One person's role at one organization, with the title as found and its generic meaning (REQ-025, REQ-026). */
+export const employments = pgTable(
+  "employments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId().references(() => tenants.id),
+    personId: uuid("person_id").notNull(),
+    organizationId: uuid("organization_id").notNull(),
+    rawTitle: text("raw_title").notNull(),
+    /** The title as a matching key, so one role found twice is one row. */
+    titleKey: text("title_key").notNull(),
+    /** The role's name in the organization's entity type, or null when the title matches none. */
+    role: text("role"),
+    function: text("function", { enum: jobFunctions }).notNull(),
+    seniority: text("seniority", { enum: seniorities }).notNull(),
+    decisionRole: text("decision_role", { enum: decisionRoles }).notNull(),
+    status: text("status", { enum: employmentStatuses }).notNull(),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull(),
+    lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    version: integer("version").notNull().default(1),
+  },
+  (t) => [
+    unique("employments_tenant_id_key").on(t.tenantId, t.id),
+    unique("employments_role_key").on(t.tenantId, t.personId, t.organizationId, t.titleKey),
+    index("employments_organization_idx").on(t.tenantId, t.organizationId),
+    index("employments_expiry_idx").on(t.tenantId, t.lastVerifiedAt).where(sql`${t.status} = 'active'`),
+    foreignKey({ name: "employments_person_id_fk", columns: [t.tenantId, t.personId], foreignColumns: [people.tenantId, people.id] }),
+    foreignKey({ name: "employments_organization_id_fk", columns: [t.tenantId, t.organizationId], foreignColumns: [organizations.tenantId, organizations.id] }),
+    check("employments_ended", sql`(${t.status} = 'departed') = (${t.endedAt} IS NOT NULL)`),
+  ],
+);
+
+/** What a source said about a role and when. Status is computed from these rows, so they are kept for the role's life. */
+export const employmentObservations = pgTable(
+  "employment_observations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId().references(() => tenants.id),
+    employmentId: uuid("employment_id").notNull(),
+    kind: text("kind", { enum: roleObservationKinds }).notNull(),
+    sourceUrl: text("source_url").notNull(),
+    observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+    snapshotHash: text("snapshot_hash").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("employment_observations_key").on(t.tenantId, t.employmentId, t.kind, t.sourceUrl, t.observedAt),
+    index("employment_observations_source_idx").on(t.tenantId, t.sourceUrl),
+    foreignKey({
+      name: "employment_observations_employment_id_fk",
+      columns: [t.tenantId, t.employmentId],
+      foreignColumns: [employments.tenantId, employments.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const relationshipKinds = ["parent_of", "franchise_of", "affiliate_of"] as const;
+
+/** A typed edge between two organizations, read as "from <kind> to": a group is `parent_of` its rooftops. */
+export const organizationRelationships = pgTable(
+  "organization_relationships",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId().references(() => tenants.id),
+    fromOrganizationId: uuid("from_organization_id").notNull(),
+    toOrganizationId: uuid("to_organization_id").notNull(),
+    kind: text("kind", { enum: relationshipKinds }).notNull(),
+    validFrom: timestamp("valid_from", { withTimezone: true }),
+    validTo: timestamp("valid_to", { withTimezone: true }),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("organization_relationships_tenant_id_key").on(t.tenantId, t.id),
+    uniqueIndex("organization_relationships_current_key")
+      .on(t.tenantId, t.fromOrganizationId, t.toOrganizationId, t.kind)
+      .where(sql`${t.validTo} IS NULL`),
+    index("organization_relationships_to_idx").on(t.tenantId, t.toOrganizationId),
+    foreignKey({ name: "organization_relationships_from_fk", columns: [t.tenantId, t.fromOrganizationId], foreignColumns: [organizations.tenantId, organizations.id] }),
+    foreignKey({ name: "organization_relationships_to_fk", columns: [t.tenantId, t.toOrganizationId], foreignColumns: [organizations.tenantId, organizations.id] }),
+    check("organization_relationships_distinct", sql`${t.fromOrganizationId} <> ${t.toOrganizationId}`),
+    check("organization_relationships_dates", sql`${t.validFrom} IS NULL OR ${t.validTo} IS NULL OR ${t.validTo} >= ${t.validFrom}`),
   ],
 );
 
@@ -215,6 +364,12 @@ export const contactPoints = pgTable(
     /** How the route was obtained, such as `published_on_business_site` or `inbound_form`. */
     obtainedVia: text("obtained_via").notNull(),
     permittedUses: text("permitted_uses").array().notNull(),
+    /** Whether the address works. Separate from consent and suppression, which decide whether it may be used. */
+    deliverability: text("deliverability", { enum: deliverabilityStatuses }).notNull().default("unverified"),
+    deliverabilityCheckedAt: timestamp("deliverability_checked_at", { withTimezone: true }),
+    deliverabilityVerifier: text("deliverability_verifier"),
+    /** Set when its person was erased: only the channel and normalized value remain, to honor the opt-out. */
+    erasedAt: timestamp("erased_at", { withTimezone: true }),
     createdBy: text("created_by").notNull(),
     createdAt: createdAt(),
     version: integer("version").notNull().default(1),
@@ -224,7 +379,13 @@ export const contactPoints = pgTable(
     uniqueIndex("contact_points_value_key").on(t.tenantId, t.channel, t.normalizedValue),
     foreignKey({ name: "contact_points_organization_id_fk", columns: [t.tenantId, t.organizationId], foreignColumns: [organizations.tenantId, organizations.id] }),
     foreignKey({ name: "contact_points_person_id_fk", columns: [t.tenantId, t.personId], foreignColumns: [people.tenantId, people.id] }),
-    check("contact_points_owner", sql`${t.organizationId} IS NOT NULL OR ${t.personId} IS NOT NULL`),
+    check("contact_points_owner", sql`${t.organizationId} IS NOT NULL OR ${t.personId} IS NOT NULL OR ${t.erasedAt} IS NOT NULL`),
+    check(
+      "contact_points_erased",
+      sql`${t.erasedAt} IS NULL OR (${t.organizationId} IS NULL AND ${t.personId} IS NULL AND ${t.value} = ${t.normalizedValue} AND cardinality(${t.permittedUses}) = 0)`,
+    ),
+    index("contact_points_person_idx").on(t.tenantId, t.personId),
+    index("contact_points_organization_idx").on(t.tenantId, t.organizationId),
     check("contact_points_uses", sql`${t.permittedUses} <@ ARRAY['marketing','service']::text[]`),
   ],
 );
@@ -246,6 +407,10 @@ export const leads = pgTable(
     scorerVersion: text("scorer_version"),
     scoreBreakdown: jsonb("score_breakdown"),
     nextAction: text("next_action"),
+    /** The layered entity type (REQ-028), such as `weddings.venue`; null when none is set. */
+    entityType: text("entity_type"),
+    /** Values of the type's fields, validated against the tenant's resolved type. */
+    attributes: jsonb("attributes").$type<Record<string, unknown>>().notNull().default({}),
     createdBy: text("created_by").notNull(),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -261,7 +426,30 @@ export const leads = pgTable(
       foreignColumns: [contracts.tenantId, contracts.contractId, contracts.kind],
     }),
     check("leads_subject", sql`${t.organizationId} IS NOT NULL OR ${t.personId} IS NOT NULL`),
+    check("leads_attributes_typed", sql`${t.entityType} IS NOT NULL OR ${t.attributes} = '{}'::jsonb`),
     check("leads_score_has_version", sql`${t.score} IS NULL OR ${t.scorerVersion} IS NOT NULL`),
+  ],
+);
+
+/** One computed score. Rows are added, never changed, so a fit score and a propensity score sit side by side with their history. */
+export const scores = pgTable(
+  "scores",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId().references(() => tenants.id),
+    entityType: text("entity_type", { enum: ["organization", "person", "lead"] }).notNull(),
+    entityId: uuid("entity_id").notNull(),
+    scorer: text("scorer").notNull(),
+    scorerVersion: text("scorer_version").notNull(),
+    value: numeric("value", { precision: 6, scale: 3 }).notNull(),
+    confidence: numeric("confidence", { precision: 4, scale: 3 }).notNull(),
+    breakdown: jsonb("breakdown").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+    createdBy: text("created_by").notNull(),
+  },
+  (t) => [
+    index("scores_entity_idx").on(t.tenantId, t.entityType, t.entityId, t.scorer, t.computedAt),
+    check("scores_confidence_range", sql`${t.confidence} BETWEEN 0 AND 1`),
   ],
 );
 
@@ -270,7 +458,7 @@ export const fieldProvenance = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     tenantId: tenantId().references(() => tenants.id),
-    entityType: text("entity_type", { enum: ["organization", "person", "contact_point", "lead"] }).notNull(),
+    entityType: text("entity_type", { enum: ["organization", "person", "contact_point", "lead", "employment", "organization_relationship"] }).notNull(),
     entityId: uuid("entity_id").notNull(),
     field: text("field").notNull(),
     value: jsonb("value"),
@@ -302,13 +490,15 @@ export const entityReviewItems = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     tenantId: tenantId().references(() => tenants.id),
-    entityType: text("entity_type", { enum: ["organization"] }).notNull(),
+    entityType: text("entity_type", { enum: ["organization", "person"] }).notNull(),
     reason: text("reason").notNull(),
     candidate: jsonb("candidate").notNull(),
     matchedIds: uuid("matched_ids").array().notNull(),
     status: text("status", { enum: ["open", "merged", "created", "rejected"] }).notNull().default("open"),
     createdBy: text("created_by").notNull(),
     createdAt: createdAt(),
+    /** The organization or person the item was merged into or created as. */
+    resolvedEntityId: uuid("resolved_entity_id"),
     resolvedBy: text("resolved_by"),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   },
@@ -422,6 +612,8 @@ export const costEntries = pgTable(
     runId: uuid("run_id"),
     agent: text("agent").notNull(),
     category: text("category", { enum: ["model", "data_vendor", "send"] }).notNull(),
+    /** The billable tool that was called, so an overrun can stop that tool everywhere. */
+    tool: text("tool").notNull(),
     /** A reservation is written before a billable call; an adjustment settles it to the actual cost. */
     entryType: text("entry_type", { enum: ["reservation", "adjustment"] }).notNull(),
     amountUsd: numeric("amount_usd", { precision: 12, scale: 4 }).notNull(),
@@ -447,5 +639,45 @@ export const costEntries = pgTable(
     foreignKey({ name: "cost_entries_run_id_fk", columns: [t.tenantId, t.runId], foreignColumns: [runs.tenantId, runs.id] }),
     check("cost_entries_reservation_positive", sql`${t.entryType} <> 'reservation' OR ${t.amountUsd} >= 0`),
     check("cost_entries_adjustment_link", sql`${t.entryType} <> 'adjustment' OR ${t.reservationId} IS NOT NULL`),
+  ],
+);
+
+/**
+ * A platform-wide stop on one billable tool, opened when a call costs more than its stated maximum.
+ * It protects the budgets that tenants share, so it belongs to no tenant and holds no tenant data
+ * beyond which one's run opened it. An admin clears it once the tool's maximum is corrected.
+ */
+export const toolStops = pgTable(
+  "tool_stops",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tool: text("tool").notNull(),
+    reason: text("reason").notNull(),
+    openedByTenantId: uuid("opened_by_tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+    clearedBy: text("cleared_by"),
+    clearedAt: timestamp("cleared_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("tool_stops_open_key").on(t.tool).where(sql`${t.clearedAt} IS NULL`),
+    check("tool_stops_cleared_pair", sql`(${t.clearedBy} IS NULL) = (${t.clearedAt} IS NULL)`),
+  ],
+);
+
+/** Consecutive failures of one tool in one run, counted across every workflow that shares the run. */
+export const runToolFailures = pgTable(
+  "run_tool_failures",
+  {
+    tenantId: tenantId().references(() => tenants.id),
+    runId: uuid("run_id").notNull(),
+    tool: text("tool").notNull(),
+    consecutive: integer("consecutive").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.runId, t.tool] }),
+    foreignKey({ name: "run_tool_failures_run_id_fk", columns: [t.tenantId, t.runId], foreignColumns: [runs.tenantId, runs.id] }),
   ],
 );

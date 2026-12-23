@@ -4,17 +4,20 @@ import { contractKinds, type ContractKind, type FieldError, type FormValues, dat
 import {
   AccessRefusedError,
   approveContract,
+  erasePerson,
   importContract,
   saveContract,
   setKillSwitch,
+  setTenantLimits,
   TenantRequiredError,
   ValidationError,
   VersionConflictError,
 } from "@marketing-agents/db";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
+import { isUuid } from "../../../../lib/console-data";
 import { db } from "../../../../lib/db";
-import { assertCanChangeKillSwitch } from "../../../../lib/roles";
+import { assertCanChangeKillSwitch, assertCanChangeLimits, assertCanErasePerson } from "../../../../lib/roles";
 import { operatorContext, requireOperator } from "../../../../lib/session";
 
 export interface ContractFormState {
@@ -47,7 +50,10 @@ export async function saveContractAction(
   formData: FormData,
 ): Promise<ContractFormState> {
   const operator = await requireOperator();
-  if (!contractKinds.includes(target.kind)) notFound();
+  // Bound arguments come back from the browser, so they are checked like any other input. An edit must
+  // say which version it was based on, or a stale form would overwrite a newer version unnoticed.
+  if (!contractKinds.includes(target.kind) || !isUuid(target.tenantId)) notFound();
+  if (target.contractId !== undefined && (!isUuid(target.contractId) || !Number.isInteger(target.expectedVersion))) notFound();
   const values = readValues(formData);
   const { data, errors } = dataFromFormValues(target.kind, values);
   if (errors.length > 0) return { errors, values, attempt: Date.now() };
@@ -70,17 +76,23 @@ export async function saveContractAction(
   return { saved: saved.version, attempt: Date.now() };
 }
 
-export async function approveContractAction(tenantId: string, contractId: string, version: number): Promise<void> {
+/**
+ * Approve one version. For an entity type, `acknowledgedFailing` is the number of stored records the
+ * preview showed as not fitting; the approval is refused if more would fail now.
+ */
+export async function approveContractAction(tenantId: string, contractId: string, version: number, acknowledgedFailing: number): Promise<void> {
   const operator = await requireOperator();
+  if (!isUuid(tenantId) || !isUuid(contractId) || !Number.isInteger(version) || !Number.isInteger(acknowledgedFailing)) notFound();
+  const page = `/tenants/${tenantId}/contracts/${contractId}`;
   try {
-    await approveContract(db(), operatorContext(operator, tenantId), contractId, version);
+    await approveContract(db(), operatorContext(operator, tenantId), contractId, version, { acknowledgedFailing });
   } catch (error) {
-    if (!(error instanceof VersionConflictError)) handleRefusal(error);
-    // Someone saved a newer version meanwhile: show the latest and say why nothing was approved.
-    revalidatePath(`/tenants/${tenantId}/contracts/${contractId}`);
-    redirect(`/tenants/${tenantId}/contracts/${contractId}?notApproved=${version}`);
+    if (!(error instanceof VersionConflictError) && !(error instanceof ValidationError)) handleRefusal(error);
+    // A newer version was saved meanwhile, or the entity type's rules refuse it: show the page again and say why.
+    revalidatePath(page);
+    redirect(`${page}?notApproved=${version}${error instanceof ValidationError ? "&refused=1" : ""}`);
   }
-  revalidatePath(`/tenants/${tenantId}/contracts/${contractId}`);
+  revalidatePath(page);
   revalidatePath(`/tenants/${tenantId}`);
 }
 
@@ -115,10 +127,64 @@ export async function importContractAction(tenantId: string, _state: ImportState
 export async function setKillSwitchAction(tenantId: string, on: boolean): Promise<void> {
   const operator = await requireOperator();
   assertCanChangeKillSwitch(operator);
+  if (!isUuid(tenantId) || typeof on !== "boolean") notFound();
   try {
     await setKillSwitch(db(), operatorContext(operator, tenantId), on);
   } catch (error) {
     handleRefusal(error);
   }
   revalidatePath(`/tenants/${tenantId}`);
+}
+
+export interface LimitsState {
+  errors?: FieldError[];
+  values?: { monthlyCostCapUsd: string; freshnessDays: string };
+  saved?: boolean;
+  attempt?: number;
+}
+
+/** Admins only. Changes the tenant's monthly cost cap and how long one source listing keeps a role active. */
+export async function setTenantLimitsAction(tenantId: string, _state: LimitsState, formData: FormData): Promise<LimitsState> {
+  const operator = await requireOperator();
+  assertCanChangeLimits(operator);
+  if (!isUuid(tenantId)) notFound();
+  const values = {
+    monthlyCostCapUsd: String(formData.get("monthlyCostCapUsd") ?? "").trim(),
+    freshnessDays: String(formData.get("freshnessDays") ?? "").trim(),
+  };
+  const errors: FieldError[] = [];
+  if (!/^\d+(\.\d+)?$/.test(values.monthlyCostCapUsd)) errors.push({ path: "monthlyCostCapUsd", message: "Enter an amount in dollars" });
+  if (!/^\d+$/.test(values.freshnessDays)) errors.push({ path: "freshnessDays", message: "Enter a whole number of days" });
+  if (errors.length > 0) return { errors, values, attempt: Date.now() };
+  try {
+    await setTenantLimits(db(), operatorContext(operator, tenantId), {
+      monthlyCostCapUsd: Number(values.monthlyCostCapUsd),
+      freshnessDays: Number(values.freshnessDays),
+    });
+  } catch (error) {
+    if (error instanceof ValidationError) return { errors: error.fieldErrors, values, attempt: Date.now() };
+    handleRefusal(error);
+  }
+  revalidatePath(`/tenants/${tenantId}`);
+  return { saved: true, attempt: Date.now() };
+}
+
+/**
+ * Admins only. Honors a person's deletion request: it cannot be undone, so the form must carry the
+ * operator's confirmation that a request was received.
+ */
+export async function erasePersonAction(tenantId: string, organizationId: string, personId: string, formData: FormData): Promise<void> {
+  const operator = await requireOperator();
+  assertCanErasePerson(operator);
+  if (!isUuid(tenantId) || !isUuid(organizationId) || !isUuid(personId)) notFound();
+  const page = `/tenants/${tenantId}/organizations/${organizationId}`;
+  if (formData.get("confirm") !== "on") redirect(`${page}?notErased=1`);
+  try {
+    await erasePerson(db(), operatorContext(operator, tenantId), personId);
+  } catch (error) {
+    // Already erased by someone else: the page simply no longer lists them.
+    if (!(error instanceof VersionConflictError)) handleRefusal(error);
+  }
+  revalidatePath(page);
+  redirect(`${page}?erased=1`);
 }

@@ -25,7 +25,7 @@ export function CreateTenantForm() {
         <FieldErrors id="slug-error" name="slug" errors={state.errors} />
       </label>
       <label>
-        Monthly cost cap (USD, optional)
+        Monthly cost cap (USD; $100 when left blank)
         <input {...field("monthlyCostCapUsd")} inputMode="decimal" />
         <FieldErrors id="monthlyCostCapUsd-error" name="monthlyCostCapUsd" errors={state.errors} />
       </label>

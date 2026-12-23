@@ -6,3 +6,8 @@ export * from "./consent/can-contact";
 export * from "./events/event";
 export * from "./entities/provenance";
 export * from "./contracts/form";
+export * from "./entity-types/layer";
+export * from "./entity-types/resolve";
+export * from "./entity-types/registry";
+export * from "./entities/people";
+export * from "./entities/status";

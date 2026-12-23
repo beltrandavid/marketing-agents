@@ -58,8 +58,9 @@ Success for the first loop, measured per tenant over its first four weeks of sen
 
 - **Actor and trigger:** the gateway before any send; Discovery before spending enrichment credits.
 - **Expected behavior:** an append-only ledger records consent basis, purpose, channel, jurisdiction, evidence, expiry, and revocation per contact point. A deterministic `canContact(contactPoint, channel, purpose, at)` decides. Opt-outs, bounces, complaints, and existing customers are suppressed.
-- **Failure behavior:** missing or expired consent means no contact; there is no override path for agents.
-- **Acceptance:** tests cover each basis, revocation, expiry, and suppression, and show the ledger has no update or delete path.
+- **Failure behavior:** missing or expired consent means no contact; there is no override path for agents. An agent can record that someone opted out but not that they opted in; a grant comes from an operator or from the service that received it.
+- **Erasure:** the ledger has one exception to append-only. When a person asks to be deleted (REQ-026), one database function blanks the free-text evidence on their consent and suppression records and adds an opt-out, keeping every decision, basis, purpose, channel, jurisdiction, and date. Nothing else can change or remove a ledger row.
+- **Acceptance:** tests cover each basis, revocation, expiry, and suppression, and show the ledger has no update or delete path other than that erasure.
 
 ### REQ-005: Every action and outcome is an event
 
@@ -120,7 +121,7 @@ Success for the first loop, measured per tenant over its first four weeks of sen
 ### REQ-013: Outbound copy is grounded and reviewed
 
 - **Actor and trigger:** Creative Studio drafting copy; the Compliance Reviewer before any send.
-- **Expected behavior:** copy uses only cited findings, approved claims, and Brand Voice; each draft records its lineage. The reviewer returns pass, fix, or escalate, checking claims against evidence, banned claims, jurisdiction rules, PII, and tone.
+- **Expected behavior:** copy uses only cited findings, approved claims, and Brand Voice; each draft records its lineage. The reviewer returns pass, fix, or escalate, checking claims against evidence, banned claims, jurisdiction rules, PII, and tone. A first touch to a prospect links the tenant's privacy notice; the reviewer returns fix when that link is missing, and later messages in the same conversation do not need it.
 - **Failure behavior:** a draft without a passing verdict cannot be sent.
 - **Acceptance:** a seeded set of drafts with invented facts and banned claims is caught by the reviewer.
 
@@ -134,8 +135,8 @@ Success for the first loop, measured per tenant over its first four weeks of sen
 ### REQ-015: Costs are metered and capped
 
 - **Actor and trigger:** any model call, data-vendor call, or send.
-- **Expected behavior:** costs are recorded per tenant, agent, and run; caps stop work cleanly; circuit breakers trip on repeated failures.
-- **Failure behavior:** exceeding a cap halts new work for that scope and alerts the operator.
+- **Expected behavior:** costs are recorded per tenant, agent, run, and tool; caps stop work cleanly; circuit breakers trip on repeated failures, counted per run across every workflow that shares it. Every tenant has a monthly cap ($100 unless an admin sets another) and no run may be capped above $100. Each billable tool states the most one call can cost, reserves that much before the call, and holds its provider to it.
+- **Failure behavior:** exceeding a cap halts new work for that scope and alerts the operator. A call that costs more than its tool's stated maximum is recorded in full, halts its run, and stops that tool for every tenant until an admin lets it run again, because the caps are only as good as that maximum.
 - **Acceptance:** a run that would exceed its cap stops at the cap with partial results saved.
 
 ### REQ-016: The repository is LLM-first
@@ -190,7 +191,7 @@ Consumer AudienceSpecs producing named contacts from consented marketplaces, pub
 - **Actor and trigger:** discovery or a re-verification run records a new observation, or a send bounces.
 - **Expected behavior:** a role is active while a source has confirmed it within the tenant's freshness window, unknown once that window passes, and departed when a newer snapshot of the same source no longer lists the person at that organization or a source states that this specific role ended. A source naming another employer adds a role and does not end this one, since a person can hold roles at several organizations. A contact point carries a deliverability status (unverified, valid, risky, invalid, or bounced) with when and how it was checked, separate from consent and suppression. An organization is open, closed, or unknown, from sources such as a licensing registry. Status changes are events. Status is computed by code, not by a model. A scheduled worker sweep stores the move to unknown when a window passes with no new observation, so expiry also writes its event.
 - **Failure behavior:** a status never becomes active without a source observation inside the window. A departed role keeps its history.
-- **Deletion:** a deletion request for a person removes the person, their roles, contact points, field provenance, and derived scores. The consent and suppression ledgers keep only the normalized contact value and the opt-out needed to honor it, as a recorded retention exception to deletion.
+- **Deletion:** a deletion request for a person removes the person, their roles, leads, field provenance, queued identity reviews, and derived scores. Each of their contact points is reduced to its channel and normalized value, permits no use, and carries an opt-out, so the address is recognized and refused if a source shows it again. Their consent and suppression records keep the decision and its dates with the evidence blanked, and events about them keep their type and time with the payload blanked. This is the recorded retention exception to deletion and the one exception to the append-only ledgers (REQ-004); one database function performs it, only an operator can ask for it, and nothing is kept as a hash, since a hash of an address is still personal data.
 - **Acceptance:** with recorded fixtures, a person removed from a staff page becomes departed, a role past the window becomes unknown, and a bounced address stops counting as reachable.
 
 ### REQ-027: Imported outcome signals produce a versioned propensity score
@@ -205,7 +206,7 @@ Consumer AudienceSpecs producing named contacts from consented marketplaces, pub
 
 - **Actor and trigger:** an admin defines or changes an industry layer; an operator sets a tenant's layer; discovery or an operator writes an organization, person, or lead of a given type.
 - **Preconditions:** the base fields every entity has (identity, location, provenance, consent links) exist and stay fixed.
-- **Expected behavior:** an entity type, such as `weddings.venue` or `automotive.franchised_dealer`, is built from layers. Industry layers are versioned definitions that can inherit from an exact version of a parent industry layer and add fields, a role taxonomy, and default fit criteria. A tenant layer pins one industry layer version and can add fields, hide inherited ones, mark them required, and add or remove allowed values. The resolved type validates every write; extra values are stored with the same per-field provenance as base fields. Changing an industry layer never changes a tenant until an operator upgrades its pin.
+- **Expected behavior:** an entity type, such as `weddings.venue` or `automotive.franchised_dealer`, is built from layers. Industry layers are versioned definitions that can inherit from an exact version of a parent industry layer and add fields, a role taxonomy, and default fit criteria. A tenant layer pins one industry layer version and can add fields, hide inherited ones, mark them required, and add or remove allowed values. The resolved type validates every write; extra values are stored with the same per-field provenance as base fields. A tenant has at most one tenant layer per entity type, found by tenant and entity type key, and each type carries its own pin; the latest approved version of that layer is the active one. Changing an industry layer never changes a tenant until an operator upgrades its pin by approving a version that names the new one.
 - **Failure behavior:** a layer that changes a field's type, overrides a base field, or creates an inheritance cycle is rejected at save. A write with an unknown or invalid field is rejected with a field error. An upgrade that would make stored records invalid lists them for review before it applies. An upgrade that removes a role an AudienceSpec targets is blocked until that AudienceSpec is edited.
 - **Acceptance:** a wedding photographer tenant targeting venues sees inherited venue fields plus its own, the Agent Negotiator tenant sees dealership fields, and neither needs code or a migration of its own.
 
@@ -234,3 +235,4 @@ None. Decided on 2026-12-20 (see the design's Decisions):
 - 2026-12-20: hosts and outreach sending stack approved by the owner.
 - 2026-12-20: added REQ-025 to REQ-027 for the Agent Negotiator tenant (account maps, active status, and imported propensity scores), from the owner's request and the design-fit review in the design's Decisions. The schema changes ship as a new migration in PG-03; REQ-027 ships in PG-07.
 - 2026-12-20: added REQ-028 (entity types built from industry and tenant layers), from the owner's question about per-business schemas inheriting from an industry; ships in PG-03 with WI-23. REQ-025's role taxonomy now comes from the entity type.
+- 2026-12-23: settled four gaps the PR 3 review left open, and the PR 2 review findings that matter before paid calls. Source: the review comments on pull request 3, the PR 2 adversarial review, and the owner's go-ahead to build them with the schema changes. REQ-004 and REQ-026 now agree on person erasure (one database function, evidence and payloads blanked, contact points reduced to channel and normalized value, nothing hashed). REQ-028 states the tenant layer's identity: one per tenant and entity type key, each with its own pin, active at its latest approved version. REQ-015 adds the per-call maximum, the platform-wide tool stop, the mandatory tenant cap, the run cap maximum, and the per-run circuit breaker (WI-24). Affects WI-03, WI-04, WI-05, WI-21, WI-23; new scenarios WI-10-T03 (REQ-013 now requires the privacy-notice link in first-touch copy) and WI-22-T05.

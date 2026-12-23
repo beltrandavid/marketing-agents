@@ -1,0 +1,60 @@
+{
+  "key": "weddings.photographer",
+  "version": 1,
+  "parent": "weddings.business@1",
+  "entity": "organization",
+  "label": "Wedding photographer",
+  "fields": [
+    {
+      "key": "photographyStyle",
+      "type": "text_list",
+      "label": "Photography style"
+    },
+    {
+      "key": "startingPriceUsd",
+      "type": "number",
+      "label": "Published starting price (USD)",
+      "evidenceRequired": true
+    },
+    {
+      "key": "hasAssociates",
+      "type": "boolean",
+      "label": "Works with associate photographers"
+    },
+    {
+      "key": "overflowReferrals",
+      "type": "boolean",
+      "label": "Refers dates it cannot take",
+      "evidenceRequired": true
+    }
+  ],
+  "roles": [
+    {
+      "name": "Lead Photographer",
+      "titles": [
+        "Photographer",
+        "Principal Photographer"
+      ],
+      "function": "creative",
+      "seniority": "owner",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "Associate Photographer",
+      "titles": [
+        "Second Photographer",
+        "Second Shooter"
+      ],
+      "function": "creative",
+      "seniority": "staff",
+      "decisionRole": "influencer"
+    },
+    {
+      "name": "Studio Manager",
+      "titles": [],
+      "function": "operations",
+      "seniority": "manager",
+      "decisionRole": "influencer"
+    }
+  ]
+}

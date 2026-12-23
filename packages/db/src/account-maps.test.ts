@@ -1,0 +1,455 @@
+import { EntityTypeRegistry } from "@marketing-agents/core";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { DatabaseHandle } from "./client";
+import { AccessRefusedError, OperatorRequiredError, ValidationError } from "./errors";
+import { accountMap, recordOrganizationStatus, relateOrganizations } from "./repositories/account-map";
+import { checkContact, recordConsent, recordSuppression } from "./repositories/consent";
+import { approveContract, saveContract } from "./repositories/contracts";
+import { getEmployment, recordRole, recordRoleEnded, recordRosterSnapshot, sweepRoleStatus } from "./repositories/employments";
+import { createLead, getContactPoint, getPerson, listOpenReviewItems, listProvenance, recordDeliverability, writeContactPoint, writeOrganization } from "./repositories/entities";
+import { listEvents } from "./repositories/events";
+import { erasePerson, resolvePersonReview, writePerson, type PersonWriteResult } from "./repositories/people";
+import { latestScores, recordScore } from "./repositories/scores";
+import { setTenantLimits } from "./repositories/tenants";
+import * as schema from "./schema";
+import { asOperator, externalSource, makeTenant, openTestDatabase } from "./testing";
+import type { TenantContext } from "./tenant-context";
+
+let handle: DatabaseHandle;
+
+beforeAll(() => {
+  handle = openTestDatabase();
+});
+
+afterAll(async () => {
+  await handle?.close();
+});
+
+const role = (name: string, fn: string, seniority: string, decisionRole: string, titles: string[] = []) => ({ name, titles, function: fn, seniority, decisionRole });
+const registry = new EntityTypeRegistry([
+  {
+    key: "automotive.retailer",
+    version: 1,
+    entity: "organization",
+    label: "Vehicle retailer",
+    roles: [
+      role("Dealer Principal", "executive", "owner", "decision_maker"),
+      role("General Manager", "executive", "executive", "decision_maker", ["GM"]),
+      role("General Sales Manager", "sales", "director", "decision_maker"),
+      role("Sales Representative", "sales", "staff", "user", ["Sales Consultant"]),
+    ],
+  },
+]);
+
+const day = (n: number) => new Date(Date.UTC(2026, 8, 1) + n * 24 * 60 * 60 * 1000);
+const from = (url: string, values: Record<string, unknown>, at?: Date) =>
+  Object.entries(values).map(([field, value]) => ({ field, value, provenance: externalSource(url, at) }));
+
+/** A tenant whose dealers use the fixture taxonomy. */
+async function dealerTenant(): Promise<TenantContext> {
+  const ctx = await makeTenant(handle);
+  const layer = await saveContract(handle.db, ctx, { kind: "entity_schema", data: { name: "Dealers", entityType: "automotive.retailer", industryVersion: 1 } }, registry);
+  await approveContract(handle.db, asOperator(ctx), layer.contractId, 1, { registry });
+  return ctx;
+}
+
+async function dealer(ctx: TenantContext, name: string): Promise<string> {
+  const slug = name.toLowerCase().replace(/[^a-z]+/g, "");
+  const result = await writeOrganization(
+    handle.db,
+    ctx,
+    { entityType: "automotive.retailer", fields: from(`https://${slug}.example/`, { name, domain: `${slug}.example`, address: "1 Auto Row" }) },
+    registry,
+  );
+  if (result.outcome !== "created") throw new Error("setup");
+  return result.organizationId;
+}
+
+function stored(result: PersonWriteResult) {
+  if (result.outcome !== "created" && result.outcome !== "merged") throw new Error(`Expected a stored person, got ${result.outcome}`);
+  return result;
+}
+
+/** Write a person a staff page lists, with their email when the page shows one. */
+async function staff(ctx: TenantContext, organizationId: string, page: string, fullName: string, title: string, email?: string, at: Date = day(0), now: Date = day(1)) {
+  return writePerson(
+    handle.db,
+    ctx,
+    {
+      fields: from(page, { fullName }, at),
+      contactPoints: email
+        ? [{ channel: "email", value: email, obtainedVia: "published_on_business_site", permittedUses: ["marketing"], provenance: externalSource(page, at) }]
+        : [],
+      role: { organizationId, title, source: externalSource(page, at) },
+    },
+    { now, registry },
+  );
+}
+
+describe("msf WI-21-T01: account map lists decision makers across a dealer group", () => {
+  it("groups people per rooftop and at group level, keeps an unmapped title as written, and stays inside the tenant", async () => {
+    const ctx = await dealerTenant();
+    const group = await dealer(ctx, "Summit Auto Group");
+    const north = await dealer(ctx, "Summit Toyota North");
+    const south = await dealer(ctx, "Summit Honda South");
+    const source = externalSource("https://summitautogroup.example/locations");
+    expect(await relateOrganizations(handle.db, ctx, { from: group, to: north, kind: "parent_of", source })).toMatchObject({ created: true });
+    await relateOrganizations(handle.db, ctx, { from: group, to: south, kind: "parent_of", source });
+    // The same link from a second source adds the source, not a second link.
+    expect(
+      await relateOrganizations(handle.db, ctx, { from: group, to: south, kind: "parent_of", source: externalSource("https://registry.example/summit") }),
+    ).toMatchObject({ created: false });
+
+    await staff(ctx, group, "https://summitautogroup.example/leadership", "Morgan Ellis", "Dealer Principal", "morgan@summitautogroup.example");
+    await staff(ctx, north, "https://summittoyotanorth.example/staff", "Priya Shah", "GM", "priya@summittoyotanorth.example");
+    await staff(ctx, north, "https://summittoyotanorth.example/staff", "Luis Romero", "Sales Consultant");
+    await staff(ctx, north, "https://summittoyotanorth.example/staff", "Ines Park", "Customer Delight Ninja");
+    await staff(ctx, south, "https://summithondasouth.example/team", "Theo Grant", "General Sales Manager");
+    await staff(ctx, south, "https://summithondasouth.example/team", "Avery Cole", "General Manager");
+
+    // Another tenant with a group of the same name.
+    const other = await dealerTenant();
+    const otherGroup = await dealer(other, "Summit Auto Group");
+    await staff(other, otherGroup, "https://summitautogroup.example/leadership", "Someone Else", "Dealer Principal");
+
+    const map = await accountMap(handle.db, ctx, group);
+    expect(map.map((organization) => [organization.name, organization.depth, organization.parentId])).toEqual([
+      ["Summit Auto Group", 0, null],
+      ["Summit Honda South", 1, group],
+      ["Summit Toyota North", 1, group],
+    ]);
+    const people = (name: string) => map.find((organization) => organization.name === name)!.people;
+    expect(people("Summit Auto Group").map((person) => person.fullName)).toEqual(["Morgan Ellis"]);
+    expect(people("Summit Toyota North").map((person) => [person.fullName, person.roles[0]!.title, person.roles[0]!.role, person.roles[0]!.function])).toEqual([
+      ["Ines Park", "Customer Delight Ninja", null, "unknown"],
+      ["Luis Romero", "Sales Consultant", "Sales Representative", "sales"],
+      ["Priya Shah", "GM", "General Manager", "executive"],
+    ]);
+    expect(people("Summit Toyota North")[2]!.contactPoints).toEqual([
+      expect.objectContaining({ channel: "email", value: "priya@summittoyotanorth.example", deliverability: "unverified", reachable: true, suppressed: false }),
+    ]);
+    expect(map[0]).toMatchObject({ entityType: "automotive.retailer", address: "1 Auto Row", status: "unknown" });
+
+    const deciders = await accountMap(handle.db, ctx, group, { decisionRole: "decision_maker" });
+    expect(deciders.map((organization) => [organization.name, organization.people.map((person) => person.fullName)])).toEqual([
+      ["Summit Auto Group", ["Morgan Ellis"]],
+      ["Summit Honda South", ["Avery Cole", "Theo Grant"]],
+      ["Summit Toyota North", ["Priya Shah"]],
+    ]);
+    // A rooftop asked for on its own is just that rooftop.
+    expect((await accountMap(handle.db, ctx, north)).map((organization) => organization.name)).toEqual(["Summit Toyota North"]);
+
+    await expect(accountMap(handle.db, other, group)).rejects.toBeInstanceOf(AccessRefusedError);
+    const theirs = await accountMap(handle.db, other, otherGroup);
+    expect(theirs).toHaveLength(1);
+    expect(theirs[0]!.people.map((person) => person.fullName)).toEqual(["Someone Else"]);
+    await expect(relateOrganizations(handle.db, ctx, { from: group, to: otherGroup, kind: "parent_of", source })).rejects.toBeInstanceOf(AccessRefusedError);
+    await expect(relateOrganizations(handle.db, ctx, { from: group, to: group, kind: "parent_of", source })).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("follows a loop of parent links once, and records an organization's own status from the newest source", async () => {
+    const ctx = await dealerTenant();
+    const a = await dealer(ctx, "Loop One");
+    const b = await dealer(ctx, "Loop Two");
+    const source = externalSource("https://loopone.example/about");
+    await relateOrganizations(handle.db, ctx, { from: a, to: b, kind: "parent_of", source });
+    await relateOrganizations(handle.db, ctx, { from: b, to: a, kind: "parent_of", source });
+    expect((await accountMap(handle.db, ctx, a)).map((organization) => organization.name)).toEqual(["Loop One", "Loop Two"]);
+
+    const closed = await recordOrganizationStatus(handle.db, ctx, a, { status: "closed", source: externalSource("https://registry.example/loop", day(10)) });
+    expect(closed.status).toBe("closed");
+    // An older source arriving late adds its provenance and changes nothing.
+    const late = await recordOrganizationStatus(handle.db, ctx, a, { status: "open", source: externalSource("https://directory.example/loop", day(2)) });
+    expect(late.status).toBe("closed");
+    expect(await listEvents(handle.db, ctx, { type: "organization.status_changed", subjectId: a })).toHaveLength(1);
+    expect((await listProvenance(handle.db, ctx, "organization", a)).filter((row) => row.field === "status")).toHaveLength(2);
+  });
+});
+
+describe("msf WI-21-T04: one person at two organizations keeps both roles, and a name variant goes to review", () => {
+  it("merges the same name and email seen at two rooftops, and queues a name variant with no shared contact point", async () => {
+    const ctx = await dealerTenant();
+    const north = await dealer(ctx, "Ridge Toyota");
+    const south = await dealer(ctx, "Ridge Honda");
+    const first = stored(await staff(ctx, north, "https://ridgetoyota.example/staff", "Jonathan Ortiz", "General Manager", "jortiz@ridgeauto.example"));
+    const second = stored(await staff(ctx, south, "https://ridgehonda.example/team", "Jonathan Ortiz", "GM", "JOrtiz@RidgeAuto.example"));
+    expect(first.outcome).toBe("created");
+    expect(second).toMatchObject({ outcome: "merged", personId: first.personId });
+    expect(second.employmentId).not.toBe(first.employmentId);
+
+    const roles = await handle.db.select().from(schema.employments).where(sql`${schema.employments.personId} = ${first.personId}`);
+    expect(roles.map((row) => [row.organizationId, row.role, row.status]).sort()).toEqual(
+      [
+        [north, "General Manager", "active"],
+        [south, "General Manager", "active"],
+      ].sort(),
+    );
+    const sources = (await listProvenance(handle.db, ctx, "person", first.personId)).map((row) => row.sourceUrl);
+    expect(new Set(sources)).toEqual(new Set(["https://ridgetoyota.example/staff", "https://ridgehonda.example/team"]));
+    for (const id of [first.employmentId!, second.employmentId!]) {
+      const changes = await listEvents(handle.db, ctx, { type: "employment.status_changed", subjectId: id });
+      expect(changes.map((event) => event.payload)).toEqual([{ from: null, to: "active", reason: "listed" }]);
+    }
+
+    // The same page again changes nothing; the same person under another title at the same rooftop is a second role.
+    const again = stored(await staff(ctx, north, "https://ridgetoyota.example/staff", "Jonathan Ortiz", "General Manager", "jortiz@ridgeauto.example"));
+    expect(again.employmentId).toBe(first.employmentId);
+    expect((await getEmployment(handle.db, ctx, first.employmentId!)).version).toBe(roles.find((row) => row.id === first.employmentId)!.version);
+
+    // "Jon Ortiz" with no address in common could be him or someone else: a person decides.
+    const variant = await staff(ctx, south, "https://ridgehonda.example/service", "Jon Ortiz", "Service Advisor");
+    expect(variant).toMatchObject({ outcome: "review", matchedIds: [first.personId] });
+    const [item] = (await listOpenReviewItems(handle.db, ctx)).filter((row) => row.entityType === "person");
+    expect(item).toMatchObject({ reason: "name_variant", status: "open", matchedIds: [first.personId] });
+    expect(await handle.db.select().from(schema.people).where(sql`${schema.people.tenantId} = ${ctx.tenantId}`)).toHaveLength(1);
+
+    // The same name with a different email at the same rooftop is not assumed to be the same person either.
+    expect(await staff(ctx, north, "https://ridgetoyota.example/staff", "Jonathan Ortiz", "General Manager", "jon.ortiz@elsewhere.example")).toMatchObject({
+      outcome: "review",
+    });
+
+    const merged = await resolvePersonReview(handle.db, ctx, item!.id, { action: "merge", personId: first.personId }, { now: day(1), registry });
+    expect(merged).toMatchObject({ status: "merged", resolvedEntityId: first.personId });
+    const after = await handle.db.select().from(schema.employments).where(sql`${schema.employments.personId} = ${first.personId}`);
+    expect(after.map((row) => row.rawTitle).sort()).toEqual(["GM", "General Manager", "Service Advisor"]);
+    expect((await getPerson(handle.db, ctx, first.personId)).fullName).toBe("Jonathan Ortiz");
+  });
+
+  it("marks a role departed when the page that listed it stops, and reopens it when a source lists it again", async () => {
+    const ctx = await dealerTenant();
+    const rooftop = await dealer(ctx, "Coast Mazda");
+    const page = "https://coastmazda.example/staff";
+    const kept = stored(await staff(ctx, rooftop, page, "Rosa Lind", "General Manager"));
+    const left = stored(await staff(ctx, rooftop, page, "Sam Avery", "Sales Consultant", "sam@coastmazda.example"));
+
+    await expect(
+      recordRosterSnapshot(handle.db, ctx, { organizationId: rooftop, source: externalSource(page, day(30)), listed: [] }, { now: day(31) }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    const snapshot = await recordRosterSnapshot(
+      handle.db,
+      ctx,
+      { organizationId: rooftop, source: externalSource(page, day(30)), listed: [kept.employmentId!] },
+      { now: day(31) },
+    );
+    expect(snapshot).toEqual({ departed: [left.employmentId] });
+    expect(await getEmployment(handle.db, ctx, left.employmentId!)).toMatchObject({ status: "departed", endedAt: day(30), lastVerifiedAt: day(0) });
+    expect(await getEmployment(handle.db, ctx, kept.employmentId!)).toMatchObject({ status: "active" });
+    expect((await listEvents(handle.db, ctx, { type: "employment.status_changed", subjectId: left.employmentId! }))[0]!.payload).toEqual({
+      from: "active",
+      to: "departed",
+      reason: "absent",
+    });
+    // Departed roles are left out of the map unless asked for.
+    const names = async (includeDeparted: boolean) =>
+      (await accountMap(handle.db, ctx, rooftop, { includeDeparted }))[0]!.people.map((person) => person.fullName);
+    expect(await names(false)).toEqual(["Rosa Lind"]);
+    expect(await names(true)).toEqual(["Rosa Lind", "Sam Avery"]);
+
+    // A registry listing him later reopens the role; a stated ending closes it again.
+    const reopened = await recordRole(
+      handle.db,
+      ctx,
+      { personId: left.personId, organizationId: rooftop, title: "Sales Consultant", source: externalSource("https://registry.example/licensees/7", day(40)) },
+      { now: day(41), registry },
+    );
+    expect(reopened).toMatchObject({ id: left.employmentId, status: "active", endedAt: null, lastVerifiedAt: day(40) });
+    const ended = await recordRoleEnded(handle.db, ctx, left.employmentId!, { source: externalSource("https://registry.example/licensees/7", day(50)) }, { now: day(51) });
+    expect(ended).toMatchObject({ status: "departed", endedAt: day(50) });
+
+    // A bounce makes his address unreachable; consent is a separate question.
+    const [point] = await handle.db.select().from(schema.contactPoints).where(sql`${schema.contactPoints.personId} = ${left.personId}`);
+    await recordDeliverability(handle.db, ctx, point!.id, { status: "valid", checkedAt: day(5), verifier: "test-verifier" });
+    await recordSuppression(handle.db, ctx, point!.id, { reason: "bounce", evidence: { code: "550" }, effectiveAt: day(20) });
+    await recordDeliverability(handle.db, ctx, point!.id, { status: "valid", checkedAt: day(25), verifier: "test-verifier" });
+    expect(await getContactPoint(handle.db, ctx, point!.id)).toMatchObject({ deliverability: "bounced", deliverabilityVerifier: "bounce" });
+    expect((await listEvents(handle.db, ctx, { type: "contact_point.verified", subjectId: point!.id })).map((event) => event.payload)).toEqual([
+      { from: "valid", to: "bounced", verifier: "bounce" },
+      { from: "unverified", to: "valid", verifier: "test-verifier" },
+    ]);
+    const map = await accountMap(handle.db, ctx, rooftop, { includeDeparted: true });
+    expect(map[0]!.people.find((person) => person.fullName === "Sam Avery")!.contactPoints[0]).toMatchObject({ deliverability: "bounced", reachable: false, suppressed: true });
+  });
+});
+
+describe("msf WI-21-T05: the expiry sweep stores unknown and writes events", () => {
+  it("moves a role past its window to unknown once, and changes nothing on a second run", async () => {
+    const ctx = await dealerTenant();
+    const rooftop = await dealer(ctx, "Valley Ford");
+    // Last verified on day 0; on day 89 it is still inside the 90-day window.
+    const person = stored(await staff(ctx, rooftop, "https://valleyford.example/staff", "Nora Kim", "General Manager", undefined, day(0), day(89)));
+    const fresh = stored(await staff(ctx, rooftop, "https://valleyford.example/staff", "Eli Stone", "Sales Consultant", undefined, day(80), day(89)));
+    expect(await sweepRoleStatus(handle.db, ctx, day(89))).toBe(0);
+    expect((await getEmployment(handle.db, ctx, person.employmentId!)).status).toBe("active");
+
+    // Two days later, with no new observation.
+    expect(await sweepRoleStatus(handle.db, ctx, day(91))).toBe(1);
+    expect((await getEmployment(handle.db, ctx, person.employmentId!)).status).toBe("unknown");
+    expect((await getEmployment(handle.db, ctx, fresh.employmentId!)).status).toBe("active");
+    expect(await sweepRoleStatus(handle.db, ctx, day(91))).toBe(0);
+    const changes = await listEvents(handle.db, ctx, { type: "employment.status_changed", subjectId: person.employmentId! });
+    expect(changes.map((event) => event.payload)).toEqual([
+      { from: "active", to: "unknown", reason: "window" },
+      { from: null, to: "active", reason: "listed" },
+    ]);
+
+    // The window is the tenant's own: widening it brings the role back, and only an operator may change it.
+    await expect(setTenantLimits(handle.db, ctx, { monthlyCostCapUsd: 100, freshnessDays: 120 })).rejects.toBeInstanceOf(OperatorRequiredError);
+    await setTenantLimits(handle.db, asOperator(ctx), { monthlyCostCapUsd: 100, freshnessDays: 120 });
+    expect(await sweepRoleStatus(handle.db, ctx, day(91))).toBe(1);
+    expect((await getEmployment(handle.db, ctx, person.employmentId!)).status).toBe("active");
+    // A new listing after a lapse makes an unknown role active again at once.
+    await setTenantLimits(handle.db, asOperator(ctx), { monthlyCostCapUsd: 100, freshnessDays: 30 });
+    expect(await sweepRoleStatus(handle.db, ctx, day(125))).toBe(2);
+    const relisted = stored(await staff(ctx, rooftop, "https://valleyford.example/staff", "Nora Kim", "General Manager", undefined, day(124), day(125)));
+    expect(relisted.employmentId).toBe(person.employmentId);
+    expect(await getEmployment(handle.db, ctx, person.employmentId!)).toMatchObject({ status: "active", lastVerifiedAt: day(124), firstSeenAt: day(0) });
+  });
+});
+
+describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
+  it("removes the person and everything said about them, and still refuses to contact their addresses", async () => {
+    const ctx = await dealerTenant();
+    const north = await dealer(ctx, "Harbor Kia");
+    const south = await dealer(ctx, "Harbor Subaru");
+    const page = "https://harborkia.example/staff";
+    const person = stored(await staff(ctx, north, page, "Casey Monroe", "General Manager", "Casey.Monroe@harborkia.example"));
+    const other = stored(await staff(ctx, south, "https://harborsubaru.example/team", "Casey Monroe", "GM", "casey.monroe@harborkia.example"));
+    expect(other.personId).toBe(person.personId);
+    const phone = await writeContactPoint(handle.db, ctx, {
+      personId: person.personId,
+      channel: "phone",
+      value: "(714) 555-0142",
+      region: "US",
+      obtainedVia: "published_on_business_site",
+      permittedUses: ["marketing"],
+      provenance: externalSource(page),
+    });
+    const [email] = await handle.db
+      .select()
+      .from(schema.contactPoints)
+      .where(sql`${schema.contactPoints.personId} = ${person.personId} AND ${schema.contactPoints.channel} = 'email'`);
+    const consentId = await recordConsent(handle.db, asOperator(ctx), email!.id, {
+      action: "grant",
+      basis: "express_consent",
+      purpose: "marketing",
+      channel: "email",
+      jurisdiction: "US-CA",
+      evidence: { form: "newsletter", typedName: "Casey Monroe" },
+      effectiveAt: day(0),
+    });
+    await recordSuppression(handle.db, ctx, phone.contactPoint.id, { reason: "complaint", evidence: { note: "Casey Monroe asked us to stop calling" }, effectiveAt: day(0) });
+    await recordScore(handle.db, ctx, { entityType: "person", entityId: person.personId, scorer: "fit", scorerVersion: "1", value: 0.8, confidence: 0.6, breakdown: { title: "General Manager" } });
+    const profile = await saveContract(handle.db, ctx, { kind: "business_profile", data: { name: "Buyer service", businessModel: "b2b", jurisdictions: ["US-CA"] } });
+    const audience = await saveContract(handle.db, ctx, {
+      kind: "audience_spec",
+      data: { name: "Dealers", kind: "organization", businessProfileId: profile.contractId, geography: { regions: ["US"] }, allowedChannels: ["email"], volume: { targetCount: 10 } },
+    });
+    const lead = await createLead(handle.db, ctx, { audienceSpecId: audience.contractId, organizationId: north, personId: person.personId });
+    // A queued candidate that may be the same person.
+    const variant = await staff(ctx, north, page, "C. Monroe", "Owner");
+    expect(variant.outcome).toBe("review");
+    expect(await checkContact(handle.db, ctx, email!.id, "email", "marketing")).toMatchObject({ allowed: true });
+
+    // Only an operator can erase, and only inside their tenant.
+    await expect(erasePerson(handle.db, ctx, person.personId)).rejects.toBeInstanceOf(OperatorRequiredError);
+    await expect(erasePerson(handle.db, asOperator(await makeTenant(handle)), person.personId)).rejects.toBeInstanceOf(AccessRefusedError);
+    const erased = await erasePerson(handle.db, asOperator(ctx), person.personId);
+    expect(erased).toEqual({ contactPoints: 2, roles: 2, leads: 1, reviewItems: 1 });
+
+    const count = async (table: string, where = sql`true`) =>
+      Number((await handle.db.execute<{ n: string }>(sql`SELECT count(*) AS n FROM ${sql.identifier(table)} WHERE tenant_id = ${ctx.tenantId} AND ${where}`)).rows[0]!.n);
+    expect(await count("people")).toBe(0);
+    expect(await count("employments")).toBe(0);
+    expect(await count("employment_observations")).toBe(0);
+    expect(await count("leads")).toBe(0);
+    expect(await count("scores")).toBe(0);
+    expect(await count("entity_review_items")).toBe(0);
+    expect(await count("field_provenance", sql`entity_type IN ('person', 'contact_point', 'employment', 'lead')`)).toBe(0);
+    // The organizations and what sources said about them stay.
+    expect(await count("organizations")).toBe(2);
+    expect(await count("field_provenance", sql`entity_type = 'organization'`)).toBeGreaterThan(0);
+    expect(await latestScores(handle.db, ctx, "person", person.personId)).toEqual([]);
+    expect(lead.personId).toBe(person.personId);
+
+    // Each address is reduced to its channel and normalized value, with nothing saying whose it was.
+    const points = await handle.db.select().from(schema.contactPoints).where(sql`${schema.contactPoints.tenantId} = ${ctx.tenantId}`);
+    expect(points.map((point) => [point.channel, point.value, point.normalizedValue, point.personId, point.organizationId, point.obtainedVia, point.permittedUses.length, point.erasedAt !== null]).sort()).toEqual([
+      ["email", "casey.monroe@harborkia.example", "casey.monroe@harborkia.example", null, null, "erased", 0, true],
+      ["phone", "+17145550142", "+17145550142", null, null, "erased", 0, true],
+    ]);
+    // The ledgers keep their decisions and dates, without the free text.
+    const consents = await handle.db.select().from(schema.consentRecords).where(sql`${schema.consentRecords.id} = ${consentId}`);
+    expect(consents[0]).toMatchObject({ action: "grant", basis: "express_consent", evidence: { erased: true }, effectiveAt: day(0) });
+    const suppressions = await handle.db.select().from(schema.suppressions).where(sql`${schema.suppressions.tenantId} = ${ctx.tenantId}`);
+    expect(suppressions.map((row) => [row.channel, row.reason, row.evidence]).sort()).toEqual([
+      ["email", "opt_out", { source: "erasure_request" }],
+      ["phone", "complaint", { erased: true }],
+      ["phone", "opt_out", { source: "erasure_request" }],
+    ]);
+
+    // A send to either address is still refused, whatever consent said before.
+    expect(await checkContact(handle.db, ctx, email!.id, "email", "marketing")).toMatchObject({ allowed: false });
+    expect(await checkContact(handle.db, ctx, email!.id, "email", "service")).toMatchObject({ allowed: false });
+    expect(await checkContact(handle.db, ctx, phone.contactPoint.id, "phone", "marketing")).toMatchObject({ allowed: false });
+
+    // No event in the tenant still carries the name or either address.
+    const everything = JSON.stringify(await handle.db.select().from(schema.events).where(sql`${schema.events.tenantId} = ${ctx.tenantId}`));
+    for (const personal of ["Casey", "Monroe", "casey.monroe", "5550142", "555-0142"]) expect(everything).not.toContain(personal);
+    const [deleted] = await listEvents(handle.db, ctx, { type: "person.deleted" });
+    expect(deleted).toMatchObject({ subjectId: person.personId, payload: { contactPoints: 2, roles: 2, leads: 1, reviewItems: 1 } });
+
+    // Found again on the same page later: nothing is stored, and the address stays opted out.
+    expect(await staff(ctx, north, page, "Casey Monroe", "General Manager", "casey.monroe@harborkia.example")).toEqual({ outcome: "erased" });
+    expect(await count("people")).toBe(0);
+    const rewritten = await writeContactPoint(handle.db, ctx, {
+      organizationId: north,
+      channel: "email",
+      value: "Casey.Monroe@harborkia.example",
+      obtainedVia: "published_on_business_site",
+      permittedUses: ["marketing"],
+      provenance: externalSource(page),
+    });
+    expect(rewritten).toMatchObject({ created: false, contactPoint: { id: email!.id, value: "casey.monroe@harborkia.example", organizationId: null } });
+    expect(await count("field_provenance", sql`entity_type = 'contact_point'`)).toBe(0);
+    await expect(erasePerson(handle.db, asOperator(ctx), person.personId)).rejects.toBeInstanceOf(AccessRefusedError);
+  });
+
+  it("keeps the ledgers closed to everything except the erasure itself", async () => {
+    const ctx = await dealerTenant();
+    const rooftop = await dealer(ctx, "Mesa Volvo");
+    const person = stored(await staff(ctx, rooftop, "https://mesavolvo.example/staff", "Jo Tan", "General Manager", "jo@mesavolvo.example"));
+    const [point] = await handle.db.select().from(schema.contactPoints).where(sql`${schema.contactPoints.personId} = ${person.personId}`);
+    await recordSuppression(handle.db, ctx, point!.id, { reason: "opt_out", evidence: { note: "asked by phone" }, effectiveAt: day(0) });
+    // Drizzle wraps a database error; the trigger's own message is its cause.
+    const refusal = (attempt: Promise<unknown>) =>
+      attempt.then(
+        () => "accepted",
+        (error: { cause?: { message?: string } }) => error.cause?.message ?? String(error),
+      );
+    const marked = (statement: ReturnType<typeof sql>) =>
+      refusal(
+        handle.db.transaction(async (tx) => {
+          await tx.execute(sql`SET LOCAL marketing.erasing = 'on'`);
+          await tx.execute(statement);
+        }),
+      );
+    const plain = (statement: ReturnType<typeof sql>) => refusal(handle.db.execute(statement));
+    // Even with the marker set by hand, only the exact change erasure makes gets through.
+    expect(await marked(sql`UPDATE suppressions SET reason = 'bounce', evidence = '{"erased": true}' WHERE contact_point_id = ${point!.id}`)).toMatch(/append-only/);
+    expect(await marked(sql`UPDATE suppressions SET evidence = '{"note": "changed"}' WHERE contact_point_id = ${point!.id}`)).toMatch(/append-only/);
+    expect(await marked(sql`DELETE FROM suppressions WHERE contact_point_id = ${point!.id}`)).toMatch(/append-only/);
+    expect(await marked(sql`DELETE FROM events WHERE tenant_id = ${ctx.tenantId}`)).toMatch(/append-only/);
+    expect(await plain(sql`DELETE FROM field_provenance WHERE tenant_id = ${ctx.tenantId}`)).toMatch(/append-only/);
+    expect(await plain(sql`UPDATE suppressions SET evidence = '{"erased": true}' WHERE contact_point_id = ${point!.id}`)).toMatch(/append-only/);
+
+    // Contract versions cannot be edited or removed, approved or not; approving once is the only change.
+    const profile = await saveContract(handle.db, ctx, { kind: "business_profile", data: { name: "Immutable Co", businessModel: "b2b", jurisdictions: ["US-CA"] } });
+    const mine = sql`tenant_id = ${ctx.tenantId} AND contract_id = ${profile.contractId}`;
+    expect(await plain(sql`UPDATE contract_versions SET data = '{}' WHERE ${mine}`)).toMatch(/immutable/);
+    expect(await plain(sql`DELETE FROM contract_versions WHERE ${mine}`)).toMatch(/immutable/);
+    await approveContract(handle.db, asOperator(ctx), profile.contractId, 1);
+    expect(await plain(sql`UPDATE contract_versions SET approved_by = 'someone else' WHERE ${mine}`)).toMatch(/immutable/);
+    expect(await plain(sql`UPDATE contract_versions SET approved_at = NULL WHERE ${mine}`)).toMatch(/immutable/);
+  });
+});

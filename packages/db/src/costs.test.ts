@@ -20,10 +20,11 @@ afterAll(async () => {
   await handle?.close();
 });
 
-const reservation = (runId: string, key: string, amountUsd = 0.1) => ({
+const reservation = (runId: string, key: string, amountUsd = 0.1, tool = "test.tool") => ({
   runId,
   agent: "test-agent",
   category: "model" as const,
+  tool,
   amountUsd,
   idempotencyKey: key,
   description: "cost edge case",
@@ -64,7 +65,7 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
   it("records an overrun in full and reports it to the caller", async () => {
     const ctx = await makeTenant(handle);
     const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 1 });
-    const booked = await reserveCost(handle.db, ctx, reservation(run.id, "over"));
+    const booked = await reserveCost(handle.db, ctx, reservation(run.id, "over", 0.1, "test.overrun"));
     if (!booked.ok) throw new Error("setup");
     expect(await settleCost(handle.db, ctx, booked.reservationId, 5)).toEqual({ overrunUsd: "4.9000" });
     // A repeated settlement reports what was recorded the first time.
@@ -136,12 +137,12 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
   it("closes the call gate once the kill switch is on or the run has stopped", async () => {
     const ctx = await makeTenant(handle);
     const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 1 });
-    expect(await callGate(handle.db, ctx, run.id)).toEqual({ open: true });
+    expect(await callGate(handle.db, ctx, { runId: run.id, tool: "test.tool" })).toEqual({ open: true });
     await setKillSwitch(handle.db, ctx, true);
-    expect(await callGate(handle.db, ctx, run.id)).toEqual({ open: false, scope: "kill_switch" });
+    expect(await callGate(handle.db, ctx, { runId: run.id, tool: "test.tool" })).toEqual({ open: false, scope: "kill_switch" });
     await setKillSwitch(handle.db, ctx, false);
     await finishRun(handle.db, ctx, run.id, "halted", "test");
-    expect(await callGate(handle.db, ctx, run.id)).toEqual({ open: false, scope: "run_not_running" });
+    expect(await callGate(handle.db, ctx, { runId: run.id, tool: "test.tool" })).toEqual({ open: false, scope: "run_not_running" });
   });
 
   it("rejects a settlement row that points at another tenant's reservation", async () => {
@@ -155,6 +156,7 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
         tenantId: b.tenantId,
         agent: "test-agent",
         category: "model",
+        tool: "test.tool",
         entryType: "adjustment",
         amountUsd: "-0.1000",
         reservationId: booked.reservationId,

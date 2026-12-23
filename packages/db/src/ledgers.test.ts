@@ -6,7 +6,7 @@ import { checkContact, recordConsent, recordSuppression } from "./repositories/c
 import { reserveCost, startRun } from "./repositories/costs";
 import { writeContactPoint, writeOrganization } from "./repositories/entities";
 import { listEvents } from "./repositories/events";
-import { externalSource, makeTenant, openTestDatabase } from "./testing";
+import { asOperator, externalSource, makeTenant, openTestDatabase } from "./testing";
 import type { TenantContext } from "./tenant-context";
 
 let handle: DatabaseHandle;
@@ -40,7 +40,7 @@ beforeAll(async () => {
       provenance: externalSource("https://ledger.example/contact"),
     })
   ).contactPoint.id;
-  await recordConsent(handle.db, ctx, contactPointId, {
+  await recordConsent(handle.db, asOperator(ctx), contactPointId, {
     action: "grant",
     basis: "implied_conspicuous_publication",
     purpose: "marketing",
@@ -55,6 +55,7 @@ beforeAll(async () => {
     runId: run.id,
     agent: "test-agent",
     category: "model",
+    tool: "test.tool",
     amountUsd: 0.25,
     idempotencyKey: "ledger-test",
     description: "ledger test",
@@ -107,7 +108,7 @@ describe("msf WI-04-T02: ledgers are append-only", () => {
       recordSuppression(handle.db, ctx, contactPointId, { reason: "opt_out", evidence: { replyId: "r3" }, effectiveAt: tomorrow }),
     ).rejects.toThrow(/future/);
     await expect(
-      recordConsent(handle.db, ctx, contactPointId, {
+      recordConsent(handle.db, asOperator(ctx), contactPointId, {
         action: "revoke",
         purpose: "marketing",
         channel: "email",

@@ -1,9 +1,11 @@
 "use server";
 
 import type { FieldError } from "@marketing-agents/core";
-import { createTenant, ValidationError } from "@marketing-agents/db";
+import { clearToolStop, createTenant, ValidationError } from "@marketing-agents/db";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "../../lib/db";
+import { assertCanClearToolStop } from "../../lib/roles";
 import { requireOperator } from "../../lib/session";
 
 export interface CreateTenantState {
@@ -36,4 +38,13 @@ export async function createTenantAction(_state: CreateTenantState, formData: Fo
     throw error;
   }
   redirect(`/tenants/${tenantId}`);
+}
+
+/** Admins only. Lets a tool that overran its maximum cost be called again, for every tenant. */
+export async function clearToolStopAction(tool: string): Promise<void> {
+  const operator = await requireOperator();
+  assertCanClearToolStop(operator);
+  if (typeof tool !== "string" || !tool) return;
+  await clearToolStop(db(), { kind: "operator", id: operator.id }, tool);
+  revalidatePath("/");
 }

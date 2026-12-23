@@ -4,9 +4,12 @@ import { z } from "zod";
 import type { Database, Queryable } from "../client";
 import { ValidationError } from "../errors";
 import { tenants } from "../schema";
-import { requireTenant, tenantContext, type TenantContext } from "../tenant-context";
-import { capUnits, fromUnits, lockTenantCosts } from "./costs";
+import { requireOperatorActor, requireTenant, tenantContext, type TenantContext } from "../tenant-context";
+import { capUnits, DEFAULT_TENANT_MONTHLY_CAP_USD, fromUnits, lockTenantCosts } from "./costs";
 import { recordEvent } from "./events";
+
+// numeric(12, 4) holds at most 99,999,999.9999.
+const monthlyCostCapSchema = z.number().nonnegative().max(99_999_999.9999);
 
 export const newTenantSchema = z
   .object({
@@ -16,8 +19,7 @@ export const newTenantSchema = z
       .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use lowercase letters, digits, and single hyphens")
       .max(60),
     name: z.string().trim().min(1).max(200),
-    // numeric(12, 4) holds at most 99,999,999.9999.
-    monthlyCostCapUsd: z.number().nonnegative().max(99_999_999.9999).optional(),
+    monthlyCostCapUsd: monthlyCostCapSchema.default(DEFAULT_TENANT_MONTHLY_CAP_USD),
   })
   .strict();
 
@@ -41,7 +43,7 @@ export async function createTenant(db: Database, actor: Actor, input: NewTenant)
       .values({
         slug: parsed.data.slug,
         name: parsed.data.name,
-        monthlyCostCapUsd: parsed.data.monthlyCostCapUsd == null ? null : fromUnits(capUnits(parsed.data.monthlyCostCapUsd)),
+        monthlyCostCapUsd: fromUnits(capUnits(parsed.data.monthlyCostCapUsd)),
         createdBy: actorLabel(who),
       })
       .onConflictDoNothing({ target: tenants.slug })
@@ -88,5 +90,40 @@ export async function setKillSwitch(db: Database, ctx: TenantContext, on: boolea
       subjectType: "tenant",
       subjectId: ctx.tenantId,
     });
+  });
+}
+
+export const tenantLimitsSchema = z
+  .object({
+    monthlyCostCapUsd: monthlyCostCapSchema,
+    /** Days one source observation keeps a role active. */
+    freshnessDays: z.number().int().min(1).max(3650),
+  })
+  .strict();
+
+/** Change the tenant's monthly cap and freshness window. An admin action, recorded as an event with the old and new values. */
+export async function setTenantLimits(db: Database, ctx: TenantContext, input: z.input<typeof tenantLimitsSchema>): Promise<TenantRow> {
+  requireTenant(ctx, "setTenantLimits");
+  requireOperatorActor(ctx, "change a tenant's limits");
+  const parsed = tenantLimitsSchema.safeParse(input);
+  if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error));
+  const next = { monthlyCostCapUsd: fromUnits(capUnits(parsed.data.monthlyCostCapUsd)), freshnessDays: parsed.data.freshnessDays };
+  return db.transaction(async (tx) => {
+    // The same lock as reserveCost, so every reservation is checked against one cap or the other.
+    await lockTenantCosts(tx, ctx.tenantId);
+    const [current] = await tx.select().from(tenants).where(eq(tenants.id, ctx.tenantId)).for("update");
+    if (!current) throw new ValidationError([{ path: "tenantId", message: "There is no such tenant" }]);
+    const [row] = await tx
+      .update(tenants)
+      .set({ ...next, updatedAt: sql`now()`, version: sql`${tenants.version} + 1` })
+      .where(eq(tenants.id, ctx.tenantId))
+      .returning();
+    await recordEvent(tx, ctx, {
+      type: "tenant.limits_changed",
+      subjectType: "tenant",
+      subjectId: ctx.tenantId,
+      payload: { from: { monthlyCostCapUsd: current.monthlyCostCapUsd, freshnessDays: current.freshnessDays }, to: next },
+    });
+    return row!;
   });
 }

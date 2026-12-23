@@ -1,10 +1,10 @@
 ---
 id: WI-21
 title: Account maps show each organization's people by role, with active status
-status: planned
+status: in-progress
 tier: mvp
-owner: unassigned
-delivery_group: PG-03
+owner: claude
+delivery_group: PG-08
 requirements: &id001
 - REQ-025
 - REQ-026
@@ -23,6 +23,7 @@ tests:
   requirements:
   - REQ-025
   kind: integration
+  path: ../../../../packages/db/src/account-maps.test.ts
   selector:
     runner: vitest
     name: msf WI-21-T01
@@ -30,6 +31,7 @@ tests:
   requirements:
   - REQ-025
   kind: unit
+  path: ../../../../packages/core/src/entity-types/entity-types.test.ts
   selector:
     runner: vitest
     name: msf WI-21-T02
@@ -37,12 +39,14 @@ tests:
   requirements:
   - REQ-026
   kind: unit
+  path: ../../../../packages/core/src/entities/status.test.ts
   selector:
     runner: vitest
     name: msf WI-21-T03
 - id: WI-21-T04
   requirements: *id001
   kind: integration
+  path: ../../../../packages/db/src/account-maps.test.ts
   selector:
     runner: vitest
     name: msf WI-21-T04
@@ -50,6 +54,7 @@ tests:
   requirements:
   - REQ-026
   kind: integration
+  path: ../../../../packages/db/src/account-maps.test.ts
   selector:
     runner: vitest
     name: msf WI-21-T05
@@ -57,6 +62,7 @@ tests:
   requirements:
   - REQ-026
   kind: integration
+  path: ../../../../packages/db/src/account-maps.test.ts
   selector:
     runner: vitest
     name: msf WI-21-T06
@@ -71,13 +77,13 @@ evidence: []
 
 ## Current state
 
-- **Blockers:** None. Starts once PG-02 merges.
-- **Next action:** Read the required reading, then write WI-21-T01 against the new migration.
+- **Blockers:** None.
+- **Next action:** Get the PG-08 pull request through CI and the adversarial review, then record evidence at its merge commit. WI-21-T07 is the owner's manual check.
 - **Required reading:** Read the ordered metadata links before implementing.
 
 ## Who
 
-Operators read account maps in the console; Discovery writes roles, relationships, and statuses through entity services. Owner unassigned.
+Operators read account maps in the console; Discovery writes roles, relationships, and statuses through entity services. Implemented by Claude; reviewed by the owner.
 
 ## What
 
@@ -89,7 +95,11 @@ After PG-02 merges and before WI-06 writes people, so discovery writes the new s
 
 ## Where
 
-Planned: a new migration in `packages/db/migrations/`, `packages/db/src/schema.ts`, `packages/db/src/repositories/entities.ts`, `packages/core/src/contracts/` (AudienceSpec role selection), and an account-map page under `apps/web/app/(console)/`.
+- Migrations `packages/db/migrations/0005_account_maps_entity_types_cost_stops.sql` (tables and columns) and `0006_contract_immutability_and_erasure.sql` (the ledger exception and `erase_person`), with `packages/db/src/schema.ts`.
+- Rules without a database: `packages/core/src/entities/status.ts` (role, deliverability, and organization status) and `people.ts` (name matching).
+- Repositories in `packages/db/src/repositories/`: `employments.ts` (roles, observations, roster snapshots, the sweep), `people.ts` (matching, review, erasure), `account-map.ts` (relationships, organization status, the map query), `scores.ts`, and the contact-point deliverability functions in `entities.ts`.
+- The daily sweep workflow in `apps/worker/src/workflows/role-status-sweep.ts`.
+- Console pages under `apps/web/app/(console)/tenants/[tenantId]/organizations/`.
 
 ## How
 
@@ -122,7 +132,7 @@ Follow the design's account map section and the Database Guide. The migration is
 
 - **Preconditions/input:** The same name and email seen at two rooftops from two sources, and a name variant with no shared contact point.
 - **Action:** Write both.
-- **Expected result:** One person with two Employment rows and both provenance entries; the name variant lands in person review; status change events are written.
+- **Expected result:** One person with two Employment rows and both provenance entries; the name variant lands in person review; status change events are written. The same name with a different email at the same organization also goes to review.
 - **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-21-T04`.
 
 ### WI-21-T05: The expiry sweep stores unknown and writes events
@@ -136,7 +146,7 @@ Follow the design's account map section and the Database Guide. The migration is
 
 - **Preconditions/input:** A person with two roles, two contact points, provenance rows, a fit score, and one suppression.
 - **Action:** Process a deletion request.
-- **Expected result:** The person, roles, contact points, provenance, and scores are gone; the ledgers keep the normalized contact value and suppression; a send to that address is still refused; the event holds no personal data.
+- **Expected result:** The person, roles, leads, provenance, queued reviews, and scores are gone; each contact point keeps only its channel and normalized value, permits no use, and has an opt-out; consent and suppression records keep their decisions with evidence blanked; a send to that address is still refused for every purpose; no event in the tenant holds the name or an address; writing the same address again stores nothing. Outside the erasure function the ledgers still reject every update and delete.
 - **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-21-T06`.
 
 ### WI-21-T07: The account map works by keyboard
@@ -148,9 +158,10 @@ Follow the design's account map section and the Database Guide. The migration is
 
 ## Delivery
 
-- **Implementation:** Not started. Delivery group: PG-03.
-- **Pull request:** Not opened yet.
+- **Implementation:** Implemented in the PG-08 pull request. Delivery group: PG-08.
+- **Pull request:** Recorded when the PG-08 pull request opens.
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
-- **Documentation:** Update the prospect-discovery feature entry when delivered.
-- **Remaining limitations:** Scheduled re-crawls of sources are not part of this item; the expiry sweep is.
+- **Documentation:** The platform and prospect-discovery feature entries describe what is implemented.
+- **Database changes:** Migration 0005 adds six tables and nullable or defaulted columns; constant defaults do not rewrite tables. It backfills `people.normalized_name` and `match_key`, sets a $100 cap on tenants that had none, and fills `cost_entries.tool` through a default it then drops, because that ledger rejects updates. New checks, foreign keys, and indexes scan tables that are empty or small before first deployment; locks are brief, with a 2 second lock timeout and a 30 second statement timeout. Migration 0006 creates functions and triggers only. Both are fixed forward by a new migration. Ran locally: applied from scratch by every test run, and applied on top of a database at migration 0004 holding a tenant without a cap, two people, a cost entry, and a contract. Not yet run on Neon.
+- **Remaining limitations:** Scheduled re-crawls of sources are not part of this item; the expiry sweep is. The account map shows the stored status, which the daily sweep keeps current, so a role can read as active for up to a day after its window passes. Name matching recognizes a shortened first name but not a nickname ("Bob" and "Robert"), and compares Latin-script names; such pairs are created as two people rather than queued. The console lists organizations and maps but has no screen yet for resolving queued people or organizations; the repository functions exist and WI-07 adds the review screens. Erasure covers one person in one tenant; removing a whole tenant's data is not built. The erasure exception is guarded by a marker that the table owner can set by hand until the apps stop connecting as the owner (see WI-04). Erasing is limited to admins in the console.

@@ -14,7 +14,7 @@ import {
   writeOrganization,
 } from "./repositories/entities";
 import { checkContact, recordConsent, recordSuppression } from "./repositories/consent";
-import { externalSource, makeTenant, openTestDatabase } from "./testing";
+import { asOperator, externalSource, makeTenant, openTestDatabase } from "./testing";
 import type { TenantContext } from "./tenant-context";
 
 let handle: DatabaseHandle;
@@ -201,7 +201,7 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
     await expect(write("email", "not an address")).rejects.toBeInstanceOf(ValidationError);
 
     const pointId = first.contactPoint.id;
-    await recordConsent(handle.db, ctx, pointId, {
+    await recordConsent(handle.db, asOperator(ctx), pointId, {
       action: "grant",
       basis: "express_consent",
       purpose: "marketing",

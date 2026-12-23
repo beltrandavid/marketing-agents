@@ -10,6 +10,8 @@ requirements: &id001
 depends_on:
 - WI-04
 - WI-21
+- WI-23
+- WI-24
 required_reading:
 - ../kickoff.md#req-008-discovery-finds-researches-and-scores-prospects-for-any-tenant
 - ../design.md#agent-runtime

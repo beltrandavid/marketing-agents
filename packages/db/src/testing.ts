@@ -26,6 +26,11 @@ export async function makeTenant(handle: DatabaseHandle, actor: Actor = testAgen
   return tenantContext(tenant.id, actor);
 }
 
+/** The same tenant, acting as an operator: approvals, erasure and limits are an operator's to make. */
+export function asOperator(ctx: TenantContext): TenantContext {
+  return tenantContext(ctx.tenantId, testOperator);
+}
+
 export function snapshotHash(seed: string): string {
   return seed.padEnd(64, "0").replace(/[^a-f0-9]/g, "a").slice(0, 64);
 }

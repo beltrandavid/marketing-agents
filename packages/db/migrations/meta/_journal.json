@@ -36,6 +36,20 @@
       "when": 1797837057940,
       "tag": "0004_tenant_scoped_links",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798011858535,
+      "tag": "0005_account_maps_entity_types_cost_stops",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798011904632,
+      "tag": "0006_contract_immutability_and_erasure",
+      "breakpoints": true
     }
   ]
 }

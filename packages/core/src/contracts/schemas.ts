@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { entitySchemaSchema, entityTypeKeySchema } from "../entity-types/layer";
 
 /**
  * Shared contracts: the versioned objects that operators and agents create and edit for a tenant.
@@ -6,7 +7,7 @@ import { z } from "zod";
  * (see `envelope.ts`) and in the database row, never inside the data.
  */
 
-export const contractKinds = ["business_profile", "brand_voice", "audience_spec", "offer", "campaign"] as const;
+export const contractKinds = ["business_profile", "brand_voice", "audience_spec", "offer", "campaign", "entity_schema"] as const;
 export type ContractKind = (typeof contractKinds)[number];
 
 /** Bumped when a schema changes shape; stored with every saved version and every export. */
@@ -99,6 +100,8 @@ export const audienceSpecSchema = z
       })
       .strict()
       .optional(),
+    /** The entity type this audience targets, such as `weddings.venue`. Its role taxonomy defines `roles`. */
+    targetEntityType: entityTypeKeySchema.optional(),
     roles: z.array(text).default([]),
     consumerAttributes: z
       .object({ lifeEvents: z.array(text).default([]), interests: z.array(text).default([]), ageRange: range.optional() })
@@ -156,6 +159,7 @@ export const contractSchemas = {
   audience_spec: audienceSpecSchema,
   offer: offerSchema,
   campaign: campaignSchema,
+  entity_schema: entitySchemaSchema,
 } as const satisfies Record<ContractKind, z.ZodTypeAny>;
 
 export type BusinessProfile = z.infer<typeof businessProfileSchema>;
@@ -171,6 +175,7 @@ export const contractKindLabels: Record<ContractKind, string> = {
   audience_spec: "Audience spec",
   offer: "Offer",
   campaign: "Campaign",
+  entity_schema: "Entity type",
 };
 
 export interface ContractReference {
@@ -198,6 +203,7 @@ export const contractReferenceFields: Record<ContractKind, Record<string, { kind
     audienceSpecIds: { kind: "audience_spec", many: true },
     offerId: { kind: "offer", many: false },
   },
+  entity_schema: {},
 };
 
 /** Every reference a contract's data makes to another contract of the same tenant. */

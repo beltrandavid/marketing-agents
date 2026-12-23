@@ -14,29 +14,17 @@ import {
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Queryable } from "../client";
+import { refuseFutureTime } from "../clock";
 import { ValidationError } from "../errors";
 import { consentRecords, suppressions } from "../schema";
 import { createdBy, requireTenant, type TenantContext } from "../tenant-context";
-import { getContactPoint } from "./entities";
+import { applyDeliverability, getContactPoint } from "./entities";
 import { recordEvent } from "./events";
 
 /**
  * The consent and suppression ledger (REQ-004). Insert-only: there is no update or delete function,
  * and database triggers reject UPDATE, DELETE, and TRUNCATE. A correction is a new record.
  */
-
-/** Clock difference allowed between a writer and this server before a future effectiveAt is refused. */
-export const EFFECTIVE_AT_SKEW_MS = 5 * 60 * 1000;
-
-/**
- * A record states when something already happened, so an effectiveAt in the future is a clock or
- * time zone slip. Refusing it keeps the evidence honest; canContact never lets a stop wait for it anyway.
- */
-function refuseFutureEffectiveAt(effectiveAt: Date): void {
-  if (effectiveAt.getTime() > Date.now() + EFFECTIVE_AT_SKEW_MS) {
-    throw new ValidationError([{ path: "effectiveAt", message: "The effective time cannot be in the future" }]);
-  }
-}
 
 export async function recordConsent(
   db: Database,
@@ -47,7 +35,12 @@ export async function recordConsent(
   requireTenant(ctx, "recordConsent");
   const parsed = consentRecordInputSchema.safeParse(input);
   if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error));
-  refuseFutureEffectiveAt(parsed.data.effectiveAt);
+  // A grant lets messages go out. An agent may record that someone opted out, never that they opted in:
+  // that comes from an operator or from the service that received the consent.
+  if (parsed.data.action === "grant" && ctx.actor.kind === "agent") {
+    throw new ValidationError([{ path: "action", message: "An agent cannot record a grant of consent" }]);
+  }
+  refuseFutureTime(parsed.data.effectiveAt, "effectiveAt");
   const point = await getContactPoint(db, ctx, contactPointId);
   if (point.channel !== parsed.data.channel) {
     throw new ValidationError([{ path: "channel", message: `This contact point is on ${point.channel}` }]);
@@ -96,7 +89,7 @@ export async function recordSuppression(
   requireTenant(ctx, "recordSuppression");
   const parsed = suppressionInputSchema.safeParse(input);
   if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error));
-  refuseFutureEffectiveAt(parsed.data.effectiveAt);
+  refuseFutureTime(parsed.data.effectiveAt, "effectiveAt");
   const point = await getContactPoint(db, ctx, contactPointId);
   return db.transaction(async (tx) => {
     const [row] = await tx
@@ -111,6 +104,9 @@ export async function recordSuppression(
         recordedBy: createdBy(ctx),
       })
       .returning({ id: suppressions.id });
+    if (parsed.data.reason === "bounce") {
+      await applyDeliverability(tx, ctx, contactPointId, { status: "bounced", checkedAt: parsed.data.effectiveAt, verifier: "bounce" });
+    }
     await recordEvent(tx, ctx, {
       type: "contact_point.suppressed",
       subjectType: "contact_point",

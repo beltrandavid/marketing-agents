@@ -34,6 +34,12 @@ tests:
 - id: WI-22-T04
   requirements: *id001
   kind: manual
+- id: WI-22-T05
+  requirements: *id001
+  kind: unit
+  selector:
+    runner: vitest
+    name: msf WI-22-T05
 evidence: []
 ---
 
@@ -94,6 +100,13 @@ Rubrics come from tenant configuration. Small samples shrink toward the organiza
 - **Action:** Use only the keyboard to sort, filter, and open a score's evidence.
 - **Expected result:** Every control is reachable with visible focus and readable contrast. Mobile layout is excluded for the internal console.
 - **Implementation/location:** Manual check by the owner.
+
+### WI-22-T05: Market features alone produce a score before any outcome exists
+
+- **Preconditions/input:** Three organizations with market features recorded (for example days of supply and price against the local market) and zero OutcomeSignal rows for the tenant; one of the three has no market features either.
+- **Action:** Score all three, then import one outcome for the first and score again.
+- **Expected result:** The two with market features get a score from those features alone, with a confidence below any score backed by outcomes and a breakdown that names each feature and shows zero outcomes; the one with neither gets no score, not a zero; scoring twice gives identical results; after the import, the first organization's score uses the outcome and its confidence rises.
+- **Implementation/location:** Vitest. Selector name: `msf WI-22-T05`.
 
 ## Delivery
 

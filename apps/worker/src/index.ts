@@ -7,6 +7,7 @@ import { checkDatabase } from "./health";
 import { launchWorkflows, setWorkerDatabase, shutdownWorkflows } from "./runtime";
 // Importing a workflow module registers it with DBOS; register every workflow before launch.
 import "./workflows/metered-run";
+import { scheduleRoleStatusSweep } from "./workflows/role-status-sweep";
 
 loadRootEnvFiles(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.."));
 const config = loadRuntimeConfig(process.env);
@@ -16,6 +17,7 @@ const { postgis } = await checkDatabase(directUrl);
 const database = openDatabase(directUrl);
 setWorkerDatabase(database);
 await launchWorkflows({ systemDatabaseUrl: directUrl });
+await scheduleRoleStatusSweep();
 console.info(`worker ready: database reachable, PostGIS ${postgis}, durable workflows running`);
 
 async function stop(signal: string) {

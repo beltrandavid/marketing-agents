@@ -34,3 +34,11 @@ export class VersionConflictError extends Error {
     this.name = "VersionConflictError";
   }
 }
+
+/** The action is a person's decision, so an agent, service, or the system may not take it. */
+export class OperatorRequiredError extends Error {
+  constructor(action: string) {
+    super(`Only an operator can ${action}`);
+    this.name = "OperatorRequiredError";
+  }
+}
