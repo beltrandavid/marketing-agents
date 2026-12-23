@@ -117,29 +117,30 @@ type ListedRole = NonNullable<Candidate["role"]>;
 type HeldRole = { id: string; personId: string; titleKey: string };
 
 /**
- * Whether the same snapshot of the same page already listed this person under another title, and never under
+ * Whether the same snapshot of the same page already listed this person under another title, and not under
  * this one: two entries of one name, so possibly two people (or one person listed twice), which the page alone
- * cannot settle. `roles` are the roles held at the organization the candidate is listed at.
+ * cannot settle. A role the person already holds under this title does not answer it: only an observation
+ * from this snapshot does, which is the same entry written again. `roles` are the roles held at the
+ * organization the candidate is listed at.
  */
 async function listedTwice(tx: Transaction, ctx: TenantContext, personId: string, role: ListedRole, roles: HeldRole[]): Promise<boolean> {
   const titleKey = roleKey(role.title);
   const held = roles.filter((row) => row.personId === personId);
-  const others = held.filter((row) => row.titleKey !== titleKey).map((row) => row.id);
-  if (others.length === 0 || held.length > others.length) return false;
-  const [twice] = await tx
-    .select({ id: employmentObservations.id })
+  if (!held.some((row) => row.titleKey !== titleKey)) return false;
+  const seen = await tx
+    .selectDistinct({ employmentId: employmentObservations.employmentId })
     .from(employmentObservations)
     .where(
       and(
         eq(employmentObservations.tenantId, ctx.tenantId),
-        inArray(employmentObservations.employmentId, others),
+        inArray(employmentObservations.employmentId, held.map((row) => row.id)),
         eq(employmentObservations.kind, "listed"),
         eq(employmentObservations.sourceUrl, role.source.sourceUrl),
         eq(employmentObservations.snapshotHash, role.source.snapshotHash),
       ),
-    )
-    .limit(1);
-  return Boolean(twice);
+    );
+  const titles = new Set(seen.map((row) => held.find((heldRole) => heldRole.id === row.employmentId)!.titleKey));
+  return titles.size > 0 && !titles.has(titleKey);
 }
 
 /**
@@ -208,7 +209,8 @@ async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candi
       .select({ id: people.id, fullName: people.fullName })
       .from(people)
       .where(and(eq(people.tenantId, ctx.tenantId), eq(people.matchKey, personMatchKey(candidate.fullName))))
-  ).filter((row) => sameName(row.fullName) || isNameVariant(row.fullName, candidate.fullName));
+    // The bare names are compared as well: `isNameVariant` needs two words, and "Prince" and "Prince Jr." are close.
+  ).filter((row) => normalizePersonName(row.fullName) === name || isNameVariant(row.fullName, candidate.fullName));
   if (close.length === 0) return { action: "create" };
   const same = close.filter((row) => sameName(row.fullName));
   let reason = same.length > 0 ? "same_name_only" : "name_variant";

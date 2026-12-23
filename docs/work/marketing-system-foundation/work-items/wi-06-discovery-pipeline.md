@@ -68,6 +68,8 @@ Planned: `apps/worker/src/discovery/`, `apps/worker/src/sources/`, `apps/worker/
 
 Agents call narrow tools only; fetched pages are quoted data. Budget and step caps from WI-04.
 
+Carried over from WI-21 (CodeRabbit's review of pull request 4): the extractor must give each entry of a staff page an identity that is stable within one snapshot, and `writePerson` must take it. Without one, a second entry with the same name and the same title cannot be told from the same entry written again after a retry, so two such people are stored as one. Decide the identity and add the check with this item, before the first roster crawl.
+
 ## Testing
 
 ### WI-06-T01: A source without declared lawful use cannot run

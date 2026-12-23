@@ -417,6 +417,47 @@ describe("msf WI-21-T04: one person at two organizations keeps both roles, and a
     expect(await listed("Jose Garcia", "Sales Manager", changed, day(4))).toMatchObject({ outcome: "merged", personId: sales.personId });
   });
 
+  it("asks when one snapshot lists two titles a person has held, and about a one-word name that gains a suffix", async () => {
+    const ctx = await dealerTenant();
+    const rooftop = await dealer(ctx, "Harbor Honda");
+    const page = "https://harborhonda.example/staff";
+    const snapshot = (n: number) => ({ ...externalSource(page, day(n)), snapshotHash: snapshotHash(`harbor staff ${n}`) });
+    const listed = (fullName: string, title: string, n: number) =>
+      writePerson(
+        handle.db,
+        ctx,
+        { fields: [{ field: "fullName", value: fullName, provenance: snapshot(n) }], role: { organizationId: rooftop, title, source: snapshot(n) } },
+        { now: day(n + 1), registry },
+      );
+    const open = async () => (await listOpenReviewItems(handle.db, ctx)).filter((row) => row.entityType === "person");
+
+    // One page lists Jose Garcia as Sales Consultant, and a later snapshot as Finance Manager only: he changed jobs.
+    const jose = stored(await listed("Jose Garcia", "Sales Consultant", 0));
+    expect(await listed("Jose Garcia", "Finance Manager", 2)).toMatchObject({ outcome: "merged", personId: jose.personId });
+    // A third snapshot lists both titles. He holds both already, but this page now has two entries of the name.
+    expect(await listed("Jose Garcia", "Sales Consultant", 4)).toMatchObject({ outcome: "merged", personId: jose.personId });
+    const second = await listed("Jose Garcia", "Finance Manager", 4);
+    expect(second).toMatchObject({ outcome: "review", matchedIds: [jose.personId] });
+    expect((await open()).map((row) => row.reason)).toEqual(["same_name_same_page"]);
+    if (second.outcome !== "review") throw new Error("setup");
+    // Writing the same entry again waits on the same question; an entry already stored from this snapshot merges.
+    expect(await listed("Jose Garcia", "Finance Manager", 4)).toEqual(second);
+    expect(await listed("Jose Garcia", "Sales Consultant", 4)).toMatchObject({ outcome: "merged", personId: jose.personId });
+    // Told it is one person, later snapshots that list both do not ask again.
+    await resolvePersonReview(handle.db, asOperator(ctx), second.reviewItemId, { action: "merge", personId: jose.personId }, { now: day(5), registry });
+    for (const title of ["Sales Consultant", "Finance Manager"]) {
+      expect(await listed("Jose Garcia", title, 6)).toMatchObject({ outcome: "merged", personId: jose.personId });
+    }
+    expect(await open()).toHaveLength(0);
+
+    // A one-word name and the same name with a generational suffix may be two people as well.
+    const prince = stored(await writePerson(handle.db, ctx, { fields: from(page, { fullName: "Prince" }) }, { now: day(1), registry }));
+    expect(await writePerson(handle.db, ctx, { fields: from(page, { fullName: "Prince Jr." }) }, { now: day(1), registry })).toMatchObject({
+      outcome: "review",
+      matchedIds: [prince.personId],
+    });
+  });
+
   it("adds people stored later to an open question, and does not settle one on a title its holder left", async () => {
     const ctx = await dealerTenant();
     const rooftop = await dealer(ctx, "Ridge Toyota");
