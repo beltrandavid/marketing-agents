@@ -700,6 +700,18 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
     const again = await staff(ctx, south, southPage, "C. Monroe", "General Sales Manager", undefined, day(2), day(3));
     expect(again).toMatchObject({ outcome: "review", matchedIds: [carl.personId] });
     expect(again).not.toMatchObject({ reviewItemId: short.reviewItemId });
+
+    // A candidate queued under a nickname, with the address the person is later stored with: the name rule does
+    // not connect "Bob" to "Robert", the address does.
+    const bob = stored(await staff(ctx, south, southPage, "Bob Smith", "Sales Consultant", undefined, day(2), day(3)));
+    const nickname = await staff(ctx, north, "https://baysidekia.example/staff", "Bob Smith", "Finance Manager", "robert.smith@baysidekia.example", day(2), day(3));
+    expect(nickname).toMatchObject({ outcome: "review", matchedIds: [bob.personId] });
+    const robert = stored(await staff(ctx, north, "https://baysidekia.example/staff", "Robert Smith", "Finance Manager", "robert.smith@baysidekia.example", day(4), day(5)));
+    expect(robert.outcome).toBe("created");
+    const items = () => handle.db.select().from(schema.entityReviewItems).where(sql`${schema.entityReviewItems.tenantId} = ${ctx.tenantId}`);
+    expect(JSON.stringify(await items())).toContain("robert.smith@baysidekia.example");
+    expect(await erasePerson(handle.db, asOperator(ctx), robert.personId)).toMatchObject({ reviewItems: 1 });
+    expect(JSON.stringify(await items())).not.toContain("robert.smith@baysidekia.example");
   });
 
   it("waits for a writer that holds one of the person's addresses, then removes what it wrote", async () => {
