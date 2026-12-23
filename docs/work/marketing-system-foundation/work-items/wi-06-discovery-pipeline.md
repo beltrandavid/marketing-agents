@@ -68,7 +68,7 @@ Planned: `apps/worker/src/discovery/`, `apps/worker/src/sources/`, `apps/worker/
 
 Agents call narrow tools only; fetched pages are quoted data. Budget and step caps from WI-04.
 
-Carried over from WI-21 (CodeRabbit's review of pull request 4): the extractor must give each entry of a staff page an identity that is stable within one snapshot, and `writePerson` must take it. Without one, a second entry with the same name and the same title cannot be told from the same entry written again after a retry, so two such people are stored as one. Decide the identity and add the check with this item, before the first roster crawl.
+Carried over from WI-21 (CodeRabbit's review of pull request 4): the extractor must give each entry of a staff page an identity that is stable within one snapshot, and `writePerson` must take it. Without one, a second entry with the same name and the same title cannot be told from the same entry written again after a retry, so two such people are stored as one. Decide the identity and add the check with this item, before the first roster crawl. For the same reason the pipeline must look through a snapshot for repeated names before it writes any of its entries, so that every entry of a repeated name goes to review: written one at a time, the first entry of a newly arrived namesake is merged into the stored person before the second entry is seen (finding N7 of the pull request 4 adversarial review).
 
 ## Testing
 
