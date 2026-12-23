@@ -100,6 +100,13 @@ evidence:
     result: pass
     source: "npm run test (selectors 'msf WI-21')"
     limitations: "Local run of the whole suite at this revision after the second review pass (363 tests passed, with lint and typecheck). The three new checks (a shared main line after an erasure, a reordered page while a question is open, a bare name) failed against the previous revision's code. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
+  - scenarios: [WI-21-T04, WI-21-T06, WI-21-T08]
+    revision: "27dfdcc8eb5c43dc84442e49a17c4d039012b4cb"
+    date: "2026-12-23"
+    environment: "Local container, Node 22.24.0, Postgres 16.16 with PostGIS 3.4 installed from apt"
+    result: pass
+    source: "npm run test (selectors 'msf WI-21')"
+    limitations: "Local run of the whole suite at this revision after CodeRabbit's second review (368 tests passed, with lint and typecheck). Postgres 16 here, 17 in CI and on Neon. Not run on Neon. Migration 0008 is applied from scratch by every test run, including as a non-superuser owner in WI-21-T08. The sweep's handling of a failing tenant was checked by hand and has no committed test."
 ---
 
 # WI-21: Account maps show each organization's people by role, with active status

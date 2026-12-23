@@ -72,6 +72,13 @@ evidence:
     result: pass
     source: "npm run test (selectors 'msf WI-24')"
     limitations: "Local run of the whole suite at this revision after the review fixes (362 tests passed, with lint, typecheck, and a console production build). Postgres 16 here, 17 in CI and on Neon. Not run on Neon. Tools are test doubles; no real provider enforced a maximum."
+  - scenarios: [WI-24-T02]
+    revision: "27dfdcc8eb5c43dc84442e49a17c4d039012b4cb"
+    date: "2026-12-23"
+    environment: "Local container, Node 22.24.0, Postgres 16.16 with PostGIS 3.4 installed from apt"
+    result: pass
+    source: "npm run test (selectors 'msf WI-24')"
+    limitations: "Local run of the whole suite at this revision after CodeRabbit's second review (368 tests passed, with lint and typecheck). Postgres 16 here, 17 in CI and on Neon. Not run on Neon. Tools are test doubles; no real provider enforced a maximum."
 ---
 
 # WI-24: Paid calls stop at a tool's maximum cost, and spending decisions belong to operators

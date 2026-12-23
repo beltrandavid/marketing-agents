@@ -48,6 +48,13 @@ evidence:
     result: pass
     source: "npx vitest run -t 'msf WI-0[345]'"
     limitations: "Local run on a freshly migrated test database; CI passed on the first PR 2 push; this rerun follows the review fixes."
+  - scenarios: [WI-03-T03]
+    revision: "27dfdcc8eb5c43dc84442e49a17c4d039012b4cb"
+    date: "2026-12-23"
+    environment: "Local container, Node 22.24.0, Postgres 16.16 with PostGIS 3.4 installed from apt"
+    result: pass
+    source: "npm run test (selector 'msf WI-03-T03')"
+    limitations: "Local run of the whole suite at this revision (368 tests passed). Adds a check that an edit or a merge that names no attribute keeps the name, address, and registry ID it sets, which pull request 4 had broken. Postgres 16 here, 17 in CI and on Neon."
 ---
 
 # WI-03: Tenants, shared contracts, and the entity store exist with provenance
