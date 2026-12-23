@@ -121,6 +121,13 @@ evidence:
     result: pass
     source: "npm run test (selectors 'msf WI-21')"
     limitations: "Local run of the whole suite at this revision (369 tests passed, with lint and typecheck). The new father-and-son check failed before the change: the son was merged into the father. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
+  - scenarios: [WI-21-T04]
+    revision: "3b634bbb86a775bdca367c6e4b6c7f1425fcf297"
+    date: "2026-12-23"
+    environment: "Local container, Node 22.24.0, Postgres 16.16 with PostGIS 3.4 installed from apt"
+    result: pass
+    source: "npm run test (selectors 'msf WI-21')"
+    limitations: "Local run of the whole suite at this revision (371 tests passed, with lint and typecheck). The new check on a snapshot that lists two titles a person holds failed before the change. Two entries with the same name and the same title are still merged; see Remaining limitations. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
 ---
 
 # WI-21: Account maps show each organization's people by role, with active status
