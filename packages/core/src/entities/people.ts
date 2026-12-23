@@ -3,10 +3,14 @@
 // Titles before a name and letters after it say nothing about who someone is. Kept short on purpose: a word
 // that is also a common surname ("Do", "Ma") is not listed. Migration 0007 repeats both lists for its backfill.
 const HONORIFICS = "mr|mrs|ms|miss|mx|dr|prof|professor|sir|rev";
-const SUFFIXES = "jr|sr|ii|iii|iv|phd|md|esq|cpa|mba|dds";
+// A generational suffix is dropped from the name like a credential, but it tells a father from a son, so
+// `personGeneration` keeps it for matching.
+const GENERATIONS = "jr|sr|ii|iii|iv";
+const SUFFIXES = `${GENERATIONS}|phd|md|esq|cpa|mba|dds`;
 const LEADING_HONORIFICS = new RegExp(`^((${HONORIFICS}) )+(?=\\S)`);
 const TRAILING_SUFFIXES = new RegExp(`( (${SUFFIXES}))+$`);
 const ONLY_SUFFIXES = new RegExp(`^(${SUFFIXES})( (${SUFFIXES}))*$`);
+const GENERATION = new RegExp(`^(${GENERATIONS})$`);
 
 /** Lowercase letters and digits with single spaces: no accents, no punctuation. */
 function clean(text: string): string {
@@ -16,12 +20,8 @@ function clean(text: string): string {
     .trim();
 }
 
-/**
- * The name two sightings of one person share: lowercase and accent-free, without punctuation, without a
- * leading honorific ("Dr. Ana Ruiz") or a trailing suffix ("John Smith Jr."), and with "Ruiz, Ana" turned
- * around. At least one word is always kept.
- */
-export function normalizePersonName(name: string): string {
+/** The cleaned name in "First Last" order without a leading honorific. Trailing suffixes are still on it. */
+function orderedName(name: string): string {
   const base = name
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -29,7 +29,26 @@ export function normalizePersonName(name: string): string {
   // "Last, First", but not "First Last, Jr."
   const listed = /^([^,]+),([^,]+)$/.exec(base);
   const ordered = listed && !ONLY_SUFFIXES.test(clean(listed[2]!)) ? `${listed[2]} ${listed[1]}` : base;
-  return clean(ordered).replace(LEADING_HONORIFICS, "").replace(TRAILING_SUFFIXES, "");
+  return clean(ordered).replace(LEADING_HONORIFICS, "");
+}
+
+/**
+ * The name two sightings of one person share: lowercase and accent-free, without punctuation, without a
+ * leading honorific ("Dr. Ana Ruiz") or a trailing suffix ("John Smith Jr."), and with "Ruiz, Ana" turned
+ * around. At least one word is always kept.
+ */
+export function normalizePersonName(name: string): string {
+  return orderedName(name).replace(TRAILING_SUFFIXES, "");
+}
+
+/**
+ * The generational suffix a name ends with ("jr", "sr", "ii", "iii", "iv"), or "" when it has none. Two names
+ * that `normalizePersonName` makes equal but that differ here ("Jim Koons" and "Jim Koons Jr.") may be a
+ * parent and a child, so they are close names and never the same name.
+ */
+export function personGeneration(name: string): string {
+  const suffixes = TRAILING_SUFFIXES.exec(orderedName(name))?.[0].trim().split(" ") ?? [];
+  return suffixes.find((word) => GENERATION.test(word)) ?? "";
 }
 
 /**

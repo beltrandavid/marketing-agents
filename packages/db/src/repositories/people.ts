@@ -3,6 +3,7 @@ import {
   isNameVariant,
   isSharedMailbox,
   normalizePersonName,
+  personGeneration,
   personMatchKey,
   roleKey,
   type EntityTypeRegistry,
@@ -94,7 +95,7 @@ const personal = (point: { channel: string; normalizedValue: string }) =>
 
 /**
  * What makes a later sighting the same candidate as an earlier one: the name, the organization and title it was
- * listed under, and its own addresses. An open review item with this key is reused, and an operator's decision
+ * listed under, a generational suffix if the name has one, and its own addresses. An open review item with this key is reused, and an operator's decision
  * on one is applied to the next sighting, so the same question is asked once.
  */
 function candidateKey(candidate: Candidate): string {
@@ -103,6 +104,8 @@ function candidateKey(candidate: Candidate): string {
     normalizePersonName(candidate.fullName),
     candidate.role?.organizationId ?? "",
     candidate.role ? roleKey(candidate.role.title) : "",
+    // "Jim Koons Jr." is not the candidate "Jim Koons" was. The first part stays the bare name: erase_person reads it.
+    ...(personGeneration(candidate.fullName) ? [`generation:${personGeneration(candidate.fullName)}`] : []),
     ...[...new Set(own)].sort(),
   ].join("|");
 }
@@ -110,14 +113,46 @@ function candidateKey(candidate: Candidate): string {
 /** Whether the key says more than the name: a role it was listed in, or an address of its own. */
 const isSpecific = (candidate: Candidate) => Boolean(candidate.role) || candidate.points.some(personal);
 
+type ListedRole = NonNullable<Candidate["role"]>;
+type HeldRole = { id: string; personId: string; titleKey: string };
+
+/**
+ * Whether the same snapshot of the same page already listed this person under another title, and never under
+ * this one: two entries of one name, so possibly two people (or one person listed twice), which the page alone
+ * cannot settle. `roles` are the roles held at the organization the candidate is listed at.
+ */
+async function listedTwice(tx: Transaction, ctx: TenantContext, personId: string, role: ListedRole, roles: HeldRole[]): Promise<boolean> {
+  const titleKey = roleKey(role.title);
+  const held = roles.filter((row) => row.personId === personId);
+  const others = held.filter((row) => row.titleKey !== titleKey).map((row) => row.id);
+  if (others.length === 0 || held.length > others.length) return false;
+  const [twice] = await tx
+    .select({ id: employmentObservations.id })
+    .from(employmentObservations)
+    .where(
+      and(
+        eq(employmentObservations.tenantId, ctx.tenantId),
+        inArray(employmentObservations.employmentId, others),
+        eq(employmentObservations.kind, "listed"),
+        eq(employmentObservations.sourceUrl, role.source.sourceUrl),
+        eq(employmentObservations.snapshotHash, role.source.snapshotHash),
+      ),
+    )
+    .limit(1);
+  return Boolean(twice);
+}
+
 /**
  * Who a candidate is. The same email or social profile under a matching name is the same person. So is the one
  * person of that name with a role at the same organization, unless their own addresses differ or the same page
- * lists the name twice. Everything else that looks close is for a person to decide.
+ * lists the name twice. Everything else that looks close is for a person to decide, and so are two names that
+ * differ only by a generational suffix ("Jim Koons" and "Jim Koons Jr."): they may be a parent and a child.
  */
 async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candidate): Promise<Match> {
   const name = normalizePersonName(candidate.fullName);
-  const sameName = (other: string) => normalizePersonName(other) === name;
+  const generation = personGeneration(candidate.fullName);
+  const sameGeneration = (other: string) => personGeneration(other) === generation;
+  const sameName = (other: string) => normalizePersonName(other) === name && sameGeneration(other);
 
   if (candidate.points.length > 0) {
     const held = await tx
@@ -145,12 +180,26 @@ async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candi
     for (const row of held) {
       if (!row.personId) continue;
       const own = personal(row);
-      const matches = sameName(row.fullName!) || (own && isNameVariant(row.fullName!, candidate.fullName));
+      const matches = sameName(row.fullName!) || (own && sameGeneration(row.fullName!) && isNameVariant(row.fullName!, candidate.fullName));
       const before = holders.get(row.personId);
       holders.set(row.personId, { matches: matches || (before?.matches ?? false), personal: own || (before?.personal ?? false) });
     }
     const relevant = [...holders].filter(([, holder]) => holder.personal || holder.matches);
-    if (relevant.length === 1 && relevant[0]![1].matches) return { action: "merge", personId: relevant[0]![0] };
+    if (relevant.length === 1 && relevant[0]![1].matches) {
+      const [personId, holder] = relevant[0]!;
+      // A main line or team mailbox under the same name is the same person, unless this snapshot of the page
+      // lists the name twice: colleagues share such an address, so it does not make two entries one person.
+      if (!holder.personal && candidate.role) {
+        const roles = await tx
+          .select({ id: employments.id, personId: employments.personId, titleKey: employments.titleKey })
+          .from(employments)
+          .where(
+            and(eq(employments.tenantId, ctx.tenantId), eq(employments.organizationId, candidate.role.organizationId), eq(employments.personId, personId)),
+          );
+        if (await listedTwice(tx, ctx, personId, candidate.role, roles)) return { action: "review", reason: "same_name_same_page", matchedIds: [personId] };
+      }
+      return { action: "merge", personId };
+    }
     if (relevant.length > 0) return { action: "review", reason: "contact_point_conflict", matchedIds: relevant.map(([id]) => id) };
   }
 
@@ -187,26 +236,7 @@ async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candi
         .from(contactPoints)
         .where(and(eq(contactPoints.tenantId, ctx.tenantId), eq(contactPoints.personId, personId), eq(contactPoints.channel, "email")));
       const otherEmail = emails.some(personal) && candidate.points.some((point) => point.channel === "email" && personal(point));
-      // The same snapshot of the same page already listed this name under another title: two entries, so
-      // possibly two people (or one person listed twice), which the page alone cannot settle.
-      const source = candidate.role.source;
-      const others = roles.filter((role) => role.personId === personId && role.titleKey !== titleKey).map((role) => role.id);
-      const [twice] =
-        others.length === 0 || roles.some((role) => role.personId === personId && role.titleKey === titleKey)
-          ? []
-          : await tx
-              .select({ id: employmentObservations.id })
-              .from(employmentObservations)
-              .where(
-                and(
-                  eq(employmentObservations.tenantId, ctx.tenantId),
-                  inArray(employmentObservations.employmentId, others),
-                  eq(employmentObservations.kind, "listed"),
-                  eq(employmentObservations.sourceUrl, source.sourceUrl),
-                  eq(employmentObservations.snapshotHash, source.snapshotHash),
-                ),
-              )
-              .limit(1);
+      const twice = await listedTwice(tx, ctx, personId, candidate.role, roles);
       if (!otherEmail && !twice) return { action: "merge", personId };
       if (twice) reason = "same_name_same_page";
     }

@@ -251,7 +251,7 @@ describe("msf WI-21-T04: one person at two organizations keeps both roles, and a
         personId: first.personId,
         employmentId: first.employmentId,
       });
-      expect(await staff(ctx, south, southPage, "Mr. John Smith Jr.", "Service Manager", undefined, at, day(7))).toMatchObject({
+      expect(await staff(ctx, south, southPage, "Mr. John Smith, MBA", "Service Manager", undefined, at, day(7))).toMatchObject({
         outcome: "merged",
         personId: second.resolvedEntityId,
       });
@@ -357,6 +357,64 @@ describe("msf WI-21-T04: one person at two organizations keeps both roles, and a
     // The same doctor without the title is the same person.
     expect(await staff(ctx, rooftop, page, "Ana Ruiz", "Owner", undefined, day(5), day(6))).toMatchObject({ outcome: "merged", personId: ana.personId });
     expect(await people()).toHaveLength(4);
+  });
+
+  it("keeps a father and son apart, and two entries of one name that list the same main line", async () => {
+    const ctx = await dealerTenant();
+    const rooftop = await dealer(ctx, "Koons Ford");
+    const page = "https://koonsford.example/staff";
+    const first = externalSource(page, day(0));
+    const listed = (fullName: string, title: string, source = first, now = day(1), email?: string) =>
+      writePerson(
+        handle.db,
+        ctx,
+        {
+          fields: [{ field: "fullName", value: fullName, provenance: source }],
+          contactPoints: [
+            { channel: "phone", value: "(703) 555-0100", region: "US", obtainedVia: "published_on_business_site", permittedUses: ["marketing"], provenance: source },
+            ...(email ? [{ channel: "email" as const, value: email, obtainedVia: "published_on_business_site" as const, permittedUses: ["marketing" as const], provenance: source }] : []),
+          ],
+          role: { organizationId: rooftop, title, source },
+        },
+        { now, registry },
+      );
+    const reasons = async () => (await listOpenReviewItems(handle.db, ctx)).filter((row) => row.entityType === "person").map((row) => row.reason);
+    const titles = async () =>
+      Object.fromEntries((await accountMap(handle.db, ctx, rooftop))[0]!.people.map((person) => [person.fullName, person.roles.map((held) => held.title)]));
+
+    // One snapshot lists the father and the son, both with the dealership's main line.
+    const father = stored(await listed("Jim Koons", "Dealer Principal"));
+    const son = await listed("Jim Koons Jr.", "General Manager");
+    expect(son).toMatchObject({ outcome: "review", matchedIds: [father.personId] });
+    expect(await reasons()).toEqual(["name_variant"]);
+    if (son.outcome !== "review") throw new Error("setup");
+    // The page changes and lists the son first: still the same question, and nothing is merged.
+    const changed = { ...externalSource(page, day(3)), snapshotHash: snapshotHash("koons staff, changed") };
+    expect(await listed("Jim Koons Jr.", "General Manager", changed, day(4))).toEqual({ outcome: "review", reviewItemId: son.reviewItemId, matchedIds: [father.personId] });
+    expect(await titles()).toEqual({ "Jim Koons": ["Dealer Principal"] });
+    // Told they are two people, each is recognized under his own name afterwards.
+    const junior = await resolvePersonReview(handle.db, asOperator(ctx), son.reviewItemId, { action: "create" }, { now: day(4), registry });
+    expect(junior.resolvedEntityId).not.toBe(father.personId);
+    expect(await listed("Jim Koons, Jr.", "General Manager", changed, day(4))).toMatchObject({ outcome: "merged", personId: junior.resolvedEntityId });
+    expect(await listed("Jim Koons", "Dealer Principal", changed, day(4))).toMatchObject({ outcome: "merged", personId: father.personId });
+    expect(await titles()).toEqual({ "Jim Koons": ["Dealer Principal"], "Jim Koons Jr.": ["General Manager"] });
+    // The son's own email under the name without the suffix is a question too, not a merge into either.
+    const own = stored(await listed("Jim Koons Jr.", "General Manager", changed, day(4), "jim.jr@koonsford.example"));
+    expect(own.personId).toBe(junior.resolvedEntityId);
+    expect(await staff(ctx, rooftop, page, "Jim Koons", "Fleet Manager", "jim.jr@koonsford.example", day(3), day(4))).toMatchObject({
+      outcome: "review",
+      matchedIds: [junior.resolvedEntityId],
+    });
+    expect(await reasons()).toEqual(["contact_point_conflict"]);
+
+    // One snapshot lists Jose Garcia twice, and both entries carry the main line: possibly two people.
+    const sales = stored(await listed("Jose Garcia", "Sales Consultant"));
+    const finance = await listed("Jose Garcia", "Finance Manager");
+    expect(finance).toMatchObject({ outcome: "review", matchedIds: [sales.personId] });
+    expect(await reasons()).toEqual(["contact_point_conflict", "same_name_same_page"]);
+    // The first entry again is still the same person, and a later snapshot that lists him under a new title is too.
+    expect(await listed("Jose Garcia", "Sales Consultant")).toEqual({ outcome: "merged", personId: sales.personId, employmentId: sales.employmentId });
+    expect(await listed("Jose Garcia", "Sales Manager", changed, day(4))).toMatchObject({ outcome: "merged", personId: sales.personId });
   });
 
   it("adds people stored later to an open question, and does not settle one on a title its holder left", async () => {

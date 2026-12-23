@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isNameVariant, isSharedMailbox, normalizePersonName, personMatchKey } from "./people";
+import { isNameVariant, isSharedMailbox, normalizePersonName, personGeneration, personMatchKey } from "./people";
 import { isReachable, nextDeliverability, roleState, type RoleObservation } from "./status";
 
 const day = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 24 * 60 * 60 * 1000);
@@ -96,6 +96,14 @@ describe("msf WI-21-T04: names are compared for identity without guessing", () =
     // Two different first names are not variants of each other because both carry a title.
     expect(isNameVariant("Dr. Ana Ruiz", "Dr. Alan Ruiz")).toBe(false);
     expect(isNameVariant("Dr. Ana Ruiz", "A. Ruiz")).toBe(true);
+    // A generational suffix is not part of the name, but it is kept apart to tell a parent from a child.
+    expect(personGeneration("Jim Koons")).toBe("");
+    expect(personGeneration("Jim Koons Jr.")).toBe("jr");
+    expect(personGeneration("Koons, Jim, Sr.")).toBe("sr");
+    expect(personGeneration("Dr. Jim Koons III, MD")).toBe("iii");
+    expect(personGeneration("Jim Koons, PhD")).toBe("");
+    expect(personGeneration("Jr")).toBe("");
+    expect(isNameVariant("Jim Koons", "Jim Koons Jr.")).toBe(true);
   });
 
   it("tells a mailbox a team shares from one person's address", () => {
