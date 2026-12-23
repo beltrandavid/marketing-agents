@@ -49,7 +49,14 @@ tests:
   selector:
     runner: vitest
     name: msf WI-24-T04
-evidence: []
+evidence:
+  - scenarios: [WI-24-T01, WI-24-T02, WI-24-T03, WI-24-T04]
+    revision: "1a1c419c8d7b9195a991405a0029310ae1b5e33b"
+    date: "2026-12-23"
+    environment: "Local container, Node 22.24.0, Postgres 16 with PostGIS installed from apt"
+    result: pass
+    source: "npm run test (selectors 'msf WI-24')"
+    limitations: "Local run on a freshly migrated test database (346 tests passed, with lint, typecheck, the documentation check, and a console production build); only documentation changed between that run and this revision. Postgres 16 here, 17 in CI and on Neon. Not yet run in CI or deployed. Tools are test doubles; no real provider enforced a maximum."
 ---
 
 # WI-24: Paid calls stop at a tool's maximum cost, and spending decisions belong to operators

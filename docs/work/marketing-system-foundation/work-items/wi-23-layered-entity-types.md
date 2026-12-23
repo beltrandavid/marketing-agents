@@ -53,7 +53,14 @@ tests:
 - id: WI-23-T06
   requirements: *id001
   kind: manual
-evidence: []
+evidence:
+  - scenarios: [WI-23-T01, WI-23-T02, WI-23-T03, WI-23-T04, WI-23-T05]
+    revision: "1a1c419c8d7b9195a991405a0029310ae1b5e33b"
+    date: "2026-12-23"
+    environment: "Local container, Node 22.24.0, Postgres 16 with PostGIS installed from apt"
+    result: pass
+    source: "npm run test (selectors 'msf WI-23')"
+    limitations: "Local run on a freshly migrated test database (346 tests passed, with lint, typecheck, the documentation check, and a console production build); only documentation changed between that run and this revision. Postgres 16 here, 17 in CI and on Neon. Not yet run in CI or deployed. The database scenarios use fixture layers, not the shipped ones; the shipped layers are checked for validity and resolution. WI-23-T06 remains the owner's manual check."
 ---
 
 # WI-23: Entity types inherit fields from industry layers and tenant layers

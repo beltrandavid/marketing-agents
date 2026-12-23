@@ -70,7 +70,14 @@ tests:
   requirements:
   - REQ-025
   kind: manual
-evidence: []
+evidence:
+  - scenarios: [WI-21-T01, WI-21-T02, WI-21-T03, WI-21-T04, WI-21-T05, WI-21-T06]
+    revision: "1a1c419c8d7b9195a991405a0029310ae1b5e33b"
+    date: "2026-12-23"
+    environment: "Local container, Node 22.24.0, Postgres 16 with PostGIS installed from apt"
+    result: pass
+    source: "npm run test (selectors 'msf WI-21')"
+    limitations: "Local run on a freshly migrated test database (346 tests passed, with lint, typecheck, the documentation check, and a console production build); only documentation changed between that run and this revision. Postgres 16 here, 17 in CI and on Neon. Not yet run in CI or deployed. Migrations 0005 and 0006 were also applied on top of a database at migration 0004 holding existing rows. The console pages were tried in a headless browser by the implementer; WI-21-T07 remains the owner's manual check."
 ---
 
 # WI-21: Account maps show each organization's people by role, with active status
