@@ -393,6 +393,11 @@ async function fillOrganization(
   // An unrelated type also leaves it, and the candidate's attributes, which belong to the other type, are kept
   // as provenance only.
   const relation = entityType && target!.entityType ? await typeRelation(tx, ctx, target!.entityType, entityType, registry) : "same";
+  // A type the tenant has not approved cannot be placed: it may be a subtype of the stored one, which would move
+  // the record. The merge is refused and the item stays open until the type is approved or the item rejected.
+  if (relation === "unrelated" && !(await getEntityType(tx, ctx, entityType!, registry))) {
+    throw new ValidationError([{ path: "entityType", message: `This tenant has no approved entity type for ${entityType}` }]);
+  }
   const typed =
     relation === "unrelated"
       ? { entityType: target!.entityType, attributes: target!.attributes }

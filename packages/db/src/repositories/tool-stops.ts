@@ -76,7 +76,7 @@ export async function recordToolOutcome(
     await tx.insert(runToolFailures).values({ tenantId: ctx.tenantId, runId: input.runId, tool: input.tool }).onConflictDoNothing();
     const [counter] = await tx.select().from(runToolFailures).where(key).for("update");
     const earlier = await tx
-      .select({ id: events.id })
+      .select({ payload: events.payload })
       .from(events)
       .where(
         and(
@@ -87,13 +87,18 @@ export async function recordToolOutcome(
         ),
       )
       .limit(1);
-    if (earlier.length > 0) return { consecutiveFailures: counter!.consecutive };
+    // The same call recorded again gets the count its first recording produced. The shared counter may have
+    // moved since (another workflow of the run succeeded), and the caller must still halt if it did then.
+    if (earlier.length > 0) {
+      const first = (earlier[0]!.payload as { consecutiveFailures?: unknown }).consecutiveFailures;
+      return { consecutiveFailures: typeof first === "number" ? first : counter!.consecutive };
+    }
+    const consecutiveFailures = failed ? counter!.consecutive + 1 : 0;
     await recordEvent(tx, ctx, {
       type: failed ? "tool.failed" : "tool.succeeded",
       runId: input.runId,
-      payload: { tool: input.tool, callId: input.callId, index: input.index, ...(failed ? { error: input.error } : {}) },
+      payload: { tool: input.tool, callId: input.callId, index: input.index, consecutiveFailures, ...(failed ? { error: input.error } : {}) },
     });
-    const consecutiveFailures = failed ? counter!.consecutive + 1 : 0;
     await tx.update(runToolFailures).set({ consecutive: consecutiveFailures, updatedAt: sql`now()` }).where(key);
     return { consecutiveFailures };
   });

@@ -207,6 +207,60 @@ describe("msf WI-23-T07: a record moves to a more specific type only by an opera
     ]);
   });
 
+  it("applies what the stored type can hold from a less precise sighting, and keeps an edit of a typed record's name", async () => {
+    const ctx = await makeTenant(handle);
+    // The tenant adds a field to its business layer only; its venue layer does not have it.
+    await pin(ctx, before, { entityType: "weddings.business", industryVersion: 1, addFields: [{ key: "territory", type: "text", label: "Territory" }] });
+    await pin(ctx, before, { entityType: "weddings.venue", industryVersion: 1 });
+    const url = "https://www.glasshouse.example/";
+    const created = await writeOrganization(handle.db, ctx, { entityType: "weddings.venue", fields: from(url, { name: "Glass House", domain: "glasshouse.example", "attributes.guestCapacity": 180 }) }, before);
+    if (created.outcome !== "created") throw new Error("setup");
+    const id = created.organizationId;
+    // Seen as a business with a territory and a price tier: the venue takes the price tier, and the territory,
+    // which a venue has no field for, stays as a sourced value only.
+    const directory = "https://directory.example/glass-house";
+    const general = await writeOrganization(
+      handle.db,
+      ctx,
+      { entityType: "weddings.business", fields: from(directory, { name: "Glass House", domain: "glasshouse.example", "attributes.territory": "North coast", "attributes.priceTier": "luxury" }) },
+      before,
+    );
+    expect(general).toEqual({ outcome: "merged", organizationId: id });
+    expect(await getOrganization(handle.db, ctx, id)).toMatchObject({ entityType: "weddings.venue", attributes: { guestCapacity: 180, priceTier: "luxury" } });
+    expect((await getOrganization(handle.db, ctx, id)).attributes).not.toHaveProperty("territory");
+    expect((await listProvenance(handle.db, ctx, "organization", id)).filter((row) => row.field === "attributes.territory")).toHaveLength(1);
+    // A value the business type itself refuses is still an error, and a direct edit is still checked whole.
+    const mistyped = { entityType: "weddings.business", fields: from(directory, { name: "Glass House", domain: "glasshouse.example", "attributes.priceTier": "palatial" }) };
+    expect((await fieldErrors(writeOrganization(handle.db, ctx, mistyped, before))).map((error) => error.path)).toEqual(["attributes.priceTier"]);
+    expect((await fieldErrors(addOrganizationFields(handle.db, ctx, id, { fields: from(directory, { "attributes.territory": "North coast" }) }, before))).map((error) => error.path)).toEqual([
+      "attributes.territory",
+    ]);
+    // An edit that names no attribute changes the columns it names.
+    expect(await addOrganizationFields(handle.db, ctx, id, { fields: from(url, { name: "The Glass House" }) }, before)).toMatchObject({ name: "The Glass House", entityType: "weddings.venue" });
+  });
+
+  it("refuses to merge a queued candidate whose type the tenant has not approved", async () => {
+    const ctx = await makeTenant(handle);
+    await pin(ctx, before, { entityType: "weddings.business", industryVersion: 1 });
+    const draft = await saveContract(handle.db, ctx, { kind: "entity_schema", data: { name: "Venues", entityType: "weddings.venue", industryVersion: 1 } }, before);
+    const first = await writeOrganization(handle.db, ctx, { entityType: "weddings.business", fields: from("https://www.seacliff.example/", { name: "Sea Cliff", domain: "seacliff.example" }) }, before);
+    if (first.outcome !== "created") throw new Error("setup");
+    const precise = await writeOrganization(
+      handle.db,
+      ctx,
+      { entityType: "weddings.venue", fields: from("https://directory.example/sea-cliff", { name: "Sea Cliff", domain: "seacliff.example", "attributes.guestCapacity": 90 }) },
+      before,
+    );
+    if (precise.outcome !== "review") throw new Error("setup");
+    const merge = () => resolveOrganizationReview(handle.db, asOperator(ctx), precise.reviewItemId, { action: "merge", organizationId: first.organizationId }, before);
+    // Without an approved venue type the record could not move, so the item stays open.
+    expect(await fieldErrors(merge())).toEqual([{ path: "entityType", message: "This tenant has no approved entity type for weddings.venue" }]);
+    expect(await listOpenReviewItems(handle.db, ctx)).toHaveLength(1);
+    await approveContract(handle.db, asOperator(ctx), draft.contractId, draft.version, { registry: before });
+    await merge();
+    expect(await getOrganization(handle.db, ctx, first.organizationId)).toMatchObject({ entityType: "weddings.venue", attributes: { guestCapacity: 90 } });
+  });
+
   it("lets an operator move a record directly, and refuses the move while the record does not fit the new type", async () => {
     const ctx = await makeTenant(handle);
     await pin(ctx, before, { entityType: "weddings.business", industryVersion: 1 });

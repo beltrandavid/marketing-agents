@@ -359,6 +359,51 @@ describe("msf WI-21-T04: one person at two organizations keeps both roles, and a
     expect(await people()).toHaveLength(4);
   });
 
+  it("adds people stored later to an open question, and does not settle one on a title its holder left", async () => {
+    const ctx = await dealerTenant();
+    const rooftop = await dealer(ctx, "Ridge Toyota");
+    const page = "https://ridgetoyota.example/staff";
+    const jonathan = stored(await staff(ctx, rooftop, page, "Jonathan Ortiz", "General Manager"));
+    const short = await staff(ctx, rooftop, page, "J. Ortiz", "Sales Consultant");
+    expect(short).toMatchObject({ outcome: "review", matchedIds: [jonathan.personId] });
+    // Jane Ortiz is stored afterwards. The next sighting of "J. Ortiz" may be her too, and the item says so.
+    const jane = stored(await staff(ctx, rooftop, page, "Jane Ortiz", "General Sales Manager", undefined, day(2), day(3)));
+    const again = await staff(ctx, rooftop, page, "J. Ortiz", "Sales Consultant", undefined, day(2), day(3));
+    if (short.outcome !== "review" || again.outcome !== "review") throw new Error("setup");
+    expect(again.reviewItemId).toBe(short.reviewItemId);
+    expect([...again.matchedIds].sort()).toEqual([jonathan.personId, jane.personId].sort());
+    const waiting = await recordRosterSnapshot(
+      handle.db,
+      ctx,
+      { organizationId: rooftop, source: externalSource(page, day(2)), listed: [jonathan.employmentId!], unresolved: again.matchedIds },
+      { now: day(3) },
+    );
+    expect(waiting).toEqual({ departed: [] });
+    // So the operator can say it is her.
+    const resolved = await resolvePersonReview(handle.db, asOperator(ctx), short.reviewItemId, { action: "merge", personId: jane.personId }, { now: day(3), registry });
+    expect(resolved).toMatchObject({ status: "merged", resolvedEntityId: jane.personId });
+
+    // Two people named Sam Cole work here, told apart by title, and the Sales Consultant leaves.
+    const sales = stored(await staff(ctx, rooftop, page, "Sam Cole", "Sales Consultant", undefined, day(2), day(3)));
+    const queued = await staff(ctx, rooftop, page, "Sam Cole", "General Manager", undefined, day(2), day(3));
+    if (queued.outcome !== "review") throw new Error("setup");
+    const manager = await resolvePersonReview(handle.db, asOperator(ctx), queued.reviewItemId, { action: "create" }, { now: day(3), registry });
+    await recordRoleEnded(handle.db, ctx, sales.employmentId!, { source: externalSource("https://registry.example/licensees/9", day(10)) }, { now: day(11) });
+    // A later page lists a Sam Cole as Sales Consultant: the one who left, back again, or the manager in a new
+    // role. The old title alone does not decide it.
+    const later = { ...externalSource(page, day(20)), snapshotHash: snapshotHash("ridge staff, later") };
+    const listed = await writePerson(
+      handle.db,
+      ctx,
+      { fields: [{ field: "fullName", value: "Sam Cole", provenance: later }], role: { organizationId: rooftop, title: "Sales Consultant", source: later } },
+      { now: day(21), registry },
+    );
+    expect(listed).toMatchObject({ outcome: "review" });
+    if (listed.outcome !== "review") throw new Error("setup");
+    expect([...listed.matchedIds].sort()).toEqual([sales.personId, manager.resolvedEntityId!].sort());
+    expect((await getEmployment(handle.db, ctx, sales.employmentId!)).status).toBe("departed");
+  });
+
   it("marks a role departed when the page that listed it stops, and reopens it when a source lists it again", async () => {
     const ctx = await dealerTenant();
     const rooftop = await dealer(ctx, "Coast Mazda");
@@ -629,6 +674,32 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
     const sources = await handle.db.execute<{ n: string }>(sql`SELECT count(*) AS n FROM field_provenance WHERE tenant_id = ${ctx.tenantId} AND entity_type = 'contact_point'`);
     expect(Number(sources.rows[0]!.n)).toBe(0);
     expect(await checkContact(handle.db, ctx, lines[0]!.id, "phone", "marketing")).toMatchObject({ allowed: false });
+  });
+
+  it("removes queued candidates who may be the person, whether or not the item names them", async () => {
+    const ctx = await dealerTenant();
+    const north = await dealer(ctx, "Bayside Kia");
+    const south = await dealer(ctx, "Bayside Subaru");
+    const southPage = "https://baysidesubaru.example/team";
+    const open = async () => (await listOpenReviewItems(handle.db, ctx)).filter((row) => row.entityType === "person");
+    // "C. Monroe" is queued against Carl Monroe before Casey Monroe is stored, so the item does not name her.
+    const carl = stored(await staff(ctx, south, southPage, "Carl Monroe", "Sales Consultant"));
+    const short = await staff(ctx, south, southPage, "C. Monroe", "General Sales Manager");
+    expect(short).toMatchObject({ outcome: "review", matchedIds: [carl.personId] });
+    const casey = stored(await staff(ctx, north, "https://baysidekia.example/staff", "Casey Monroe", "General Manager", "casey@baysidekia.example"));
+    // A question about somebody else stays.
+    stored(await staff(ctx, south, southPage, "Dana Reyes", "Controller"));
+    const other = await staff(ctx, south, southPage, "D. Reyes", "Sales Consultant");
+    if (short.outcome !== "review" || other.outcome !== "review") throw new Error("setup");
+
+    expect(await erasePerson(handle.db, asOperator(ctx), casey.personId)).toMatchObject({ reviewItems: 1 });
+    expect((await open()).map((item) => item.id)).toEqual([other.reviewItemId]);
+    const kept = JSON.stringify(await handle.db.select().from(schema.entityReviewItems).where(sql`${schema.entityReviewItems.tenantId} = ${ctx.tenantId}`));
+    expect(kept).not.toContain("Monroe");
+    // If the page still lists a C. Monroe, the next crawl asks again.
+    const again = await staff(ctx, south, southPage, "C. Monroe", "General Sales Manager", undefined, day(2), day(3));
+    expect(again).toMatchObject({ outcome: "review", matchedIds: [carl.personId] });
+    expect(again).not.toMatchObject({ reviewItemId: short.reviewItemId });
   });
 
   it("waits for a writer that holds one of the person's addresses, then removes what it wrote", async () => {

@@ -27,15 +27,22 @@ async function roleStatusSweepWorkflow(scheduledDate: Date, scope?: RoleStatusSw
     (await DBOS.runStep(async () => (await listTenants(workerDatabase().db)).map((tenant) => tenant.id), retried("list-tenants")));
   // DBOS stores workflow arguments as JSON, so a replayed run gets the date back as text.
   const scheduled = new Date(scheduledDate).getTime();
+  const failed: string[] = [];
   for (const tenantId of tenantIds) {
     // A run that executes late (a backfill, or one recovered after an outage) decides with the time it runs at,
     // read inside the step. Its scheduled date would give an older cutoff and could bring back a role that a
     // later run had already expired.
-    await DBOS.runStep(
-      () => sweepRoleStatus(workerDatabase().db, tenantContext(tenantId, sweepActor), new Date(Math.max(scheduled, Date.now()))),
-      retried(`sweep-${tenantId}`),
-    );
+    try {
+      await DBOS.runStep(
+        () => sweepRoleStatus(workerDatabase().db, tenantContext(tenantId, sweepActor), new Date(Math.max(scheduled, Date.now()))),
+        retried(`sweep-${tenantId}`),
+      );
+    } catch {
+      // One tenant that keeps failing must not leave the tenants after it unswept. The run still fails below.
+      failed.push(tenantId);
+    }
   }
+  if (failed.length > 0) throw new Error(`Role status sweep failed for ${failed.length} of ${tenantIds.length} tenants: ${failed.join(", ")}`);
 }
 
 export const roleStatusSweep = DBOS.registerWorkflow(roleStatusSweepWorkflow, { name: "roleStatusSweep" });

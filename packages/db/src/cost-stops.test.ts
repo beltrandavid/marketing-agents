@@ -111,6 +111,9 @@ describe("msf WI-24-T02: consecutive failures are counted per run, across workfl
     // Another tool in the same run has its own count.
     expect(await outcome("wf-a", 1, "timeout", "test.other")).toEqual({ consecutiveFailures: 1 });
     expect(await outcome("wf-c", 0)).toEqual({ consecutiveFailures: 0 });
+    // Recorded again after another workflow's success moved the shared count, a call still gets the count its
+    // first recording produced, so a run that had reached its threshold still halts.
+    expect(await outcome("wf-b", 0, "timeout")).toEqual({ consecutiveFailures: 2 });
     expect(await outcome("wf-a", 2, "timeout")).toEqual({ consecutiveFailures: 1 });
     // Simultaneous failures from several workflows are each counted.
     const racing = await Promise.all(["wf-d", "wf-e", "wf-f"].map((workflow) => outcome(workflow, 0, "timeout")));

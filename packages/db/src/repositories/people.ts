@@ -166,7 +166,7 @@ async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candi
   if (candidate.role && same.length > 0) {
     // Others of the same name elsewhere in the tenant do not matter: the one who works here is the one listed here.
     const roles = await tx
-      .select({ id: employments.id, personId: employments.personId, titleKey: employments.titleKey })
+      .select({ id: employments.id, personId: employments.personId, titleKey: employments.titleKey, status: employments.status })
       .from(employments)
       .where(
         and(
@@ -177,8 +177,9 @@ async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candi
       );
     const titleKey = roleKey(candidate.role.title);
     const here = [...new Set(roles.map((role) => role.personId))];
-    // Two people of one name at one organization are told apart by the title they are listed under.
-    const titled = [...new Set(roles.filter((role) => role.titleKey === titleKey).map((role) => role.personId))];
+    // Two people of one name at one organization are told apart by the title they are listed under. A title one
+    // of them held and left does not count: the entry may be them returning, or the other one in a new role.
+    const titled = [...new Set(roles.filter((role) => role.titleKey === titleKey && role.status !== "departed").map((role) => role.personId))];
     const personId = here.length === 1 ? here[0]! : titled.length === 1 ? titled[0]! : undefined;
     if (personId) {
       const emails = await tx
@@ -281,7 +282,15 @@ export async function writePerson(
         .orderBy(desc(entityReviewItems.createdAt), desc(entityReviewItems.id))
         .limit(1);
       if (earlier?.status === "open") {
-        const matchedIds = match.action === "merge" ? [...new Set([...earlier.matchedIds, match.personId])] : earlier.matchedIds;
+        // People stored since the question was asked may be the candidate too. They are added to the item, so
+        // an operator can pick them and the roster snapshot does not mark them departed while it waits.
+        const matchedIds = [...new Set([...earlier.matchedIds, ...(match.action === "merge" ? [match.personId] : match.matchedIds)])];
+        if (matchedIds.length > earlier.matchedIds.length) {
+          await tx
+            .update(entityReviewItems)
+            .set({ matchedIds })
+            .where(and(eq(entityReviewItems.tenantId, ctx.tenantId), eq(entityReviewItems.id, earlier.id)));
+        }
         return { outcome: "review", reviewItemId: earlier.id, matchedIds };
       }
       // A bare name, with no role and no address of its own, is not enough to carry an answer to the next

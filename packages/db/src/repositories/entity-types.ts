@@ -355,7 +355,8 @@ export interface TypedState {
  * With `overwrite` false (a merge) values already stored win, as they do for base fields.
  *
  * A record keeps its type, with two exceptions that follow the layers. A write under a type the stored one
- * inherits from (a business, for a stored venue) is the same record seen less precisely: the stored type stands.
+ * inherits from (a business, for a stored venue) is the same record seen less precisely: the stored type stands,
+ * and a merge applies only the values the stored type can hold (the others stay as provenance).
  * A write under a type that inherits from the stored one (a venue, for a stored business) moves the record to
  * it only with `specialize`, which an operator's decision sets, because it cannot be moved back; every stored
  * attribute is then checked against the new type as if the record were new.
@@ -368,13 +369,17 @@ export async function applyEntityType(
   input: { entityType?: string | undefined; fields: SourcedField[]; overwrite: boolean; specialize?: boolean },
   registry: EntityTypeRegistry,
 ): Promise<TypedState> {
-  const written = input.fields.filter((field) => field.field.startsWith(PREFIX));
+  let written = input.fields.filter((field) => field.field.startsWith(PREFIX));
+  // Callers pass a whole row and spread the result over the columns they set, so "nothing changed" must hand
+  // back the type and attributes only, never the row.
+  const unchanged: TypedState = { entityType: current.entityType, attributes: current.attributes };
   let key = current.entityType ?? input.entityType;
   if (!key) {
-    if (written.length === 0) return current;
+    if (written.length === 0) return unchanged;
     throw new ValidationError([{ path: "entityType", message: `${written[0]!.field} needs an entity type` }]);
   }
   let moved = false;
+  let lessPrecise = false;
   if (input.entityType && input.entityType !== key) {
     const relation = await typeRelation(tx, ctx, key, input.entityType, registry);
     if (relation === "more_specific" && input.specialize) {
@@ -382,13 +387,28 @@ export async function applyEntityType(
       moved = true;
     } else if (relation !== "more_general") {
       throw new ValidationError([{ path: "entityType", message: `This record is already a ${key}` }]);
+    } else {
+      lessPrecise = true;
     }
   }
-  if (current.entityType && written.length === 0 && !moved) return current;
+  if (current.entityType && written.length === 0 && !moved) return unchanged;
   await lockEntityTypes(tx, ctx.tenantId, "shared");
   const type = await getEntityType(tx, ctx, key, registry);
   if (!type) throw new ValidationError([{ path: "entityType", message: `This tenant has no approved entity type for ${key}` }]);
   if (type.entity !== entity) throw new ValidationError([{ path: "entityType", message: `${key} describes a ${type.entity}, not a ${entity}` }]);
+
+  if (lessPrecise && !input.overwrite) {
+    // A sighting under the more general type was written for that type's fields. A value that type refuses is
+    // still an error; a value the stored, more specific type has no place for is not applied, and stays as
+    // provenance. A direct edit (`overwrite`) is checked against the stored type whole, as before.
+    const general = await getEntityType(tx, ctx, input.entityType!, registry);
+    const one = (of: ResolvedEntityType, field: SourcedField) => checkAttributes(of, { [field.field.slice(PREFIX.length)]: field.value }).errors;
+    if (general) {
+      const refused = written.flatMap((field) => one(general, field));
+      if (refused.length > 0) throw new ValidationError(refused);
+    }
+    written = written.filter((field) => one(type, field).length === 0);
+  }
 
   const { values, errors } = checkAttributes(type, Object.fromEntries(written.map((field) => [field.field.slice(PREFIX.length), field.value])));
   for (const field of written) {

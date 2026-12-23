@@ -123,6 +123,25 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
+  it("keeps a new name, and a registry ID a merge adds, on a record that has no entity type", async () => {
+    const tenant = await makeTenant(handle);
+    const created = await writeOrganization(handle.db, tenant, { fields: sourced("https://oldmill.example/", { name: "Old Mill", domain: "oldmill.example" }) });
+    if (created.outcome !== "created") throw new Error("setup");
+    // An edit that touches no attribute still changes the columns it names.
+    const renamed = await addOrganizationFields(handle.db, tenant, created.organizationId, {
+      fields: sourced("https://oldmill.example/about", { name: "Old Mill Estate", address: "9 Mill Lane" }),
+    });
+    expect(renamed).toMatchObject({ name: "Old Mill Estate", normalizedName: "old mill estate", address: "9 Mill Lane", version: 2 });
+    // A later sighting by domain adds the registry ID, which then matches on its own.
+    const merged = await writeOrganization(handle.db, tenant, {
+      fields: sourced("https://registry.example/7781", { name: "Old Mill Estate LLC", domain: "oldmill.example", registryId: "CA-7781" }),
+    });
+    expect(merged).toEqual({ outcome: "merged", organizationId: created.organizationId });
+    expect(await getOrganization(handle.db, tenant, created.organizationId)).toMatchObject({ name: "Old Mill Estate", registryId: "CA-7781", version: 3 });
+    const byRegistry = await writeOrganization(handle.db, tenant, { fields: sourced("https://registry.example/7781", { name: "OME Holdings", registryId: "CA-7781" }) });
+    expect(byRegistry).toEqual({ outcome: "merged", organizationId: created.organizationId });
+  });
+
   it("promotes a newly sourced domain to a merge key", async () => {
     const tenant = await makeTenant(handle);
     const created = await writeOrganization(handle.db, tenant, { fields: sourced("https://a.example/", { name: "Lakeside Lodge" }) });

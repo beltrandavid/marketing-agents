@@ -57,6 +57,13 @@
       "when": 1798015920230,
       "tag": "0007_erasure_locks_and_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798017223611,
+      "tag": "0008_erase_queued_namesakes",
+      "breakpoints": true
     }
   ]
 }

@@ -127,7 +127,7 @@ Settlement cannot refuse money already spent, so the cap is enforced where it ca
 
 - **Preconditions/input:** A run, a tool, and outcomes recorded under the ids of different workflows.
 - **Action:** Record failures from different workflows, interleave one success, and record one call twice.
-- **Expected result:** Failures from different workflows add up; a success starts the count again; a repeated record of the same call counts once; another run and another tool have their own counts.
+- **Expected result:** Failures from different workflows add up; a success starts the count again; a repeated record of the same call counts once and returns the count its first recording produced, even after another workflow's success; another run and another tool have their own counts.
 - **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-24-T02`.
 
 ### WI-24-T03: Every tenant and run has a cap, and an overrun always counts in a month
