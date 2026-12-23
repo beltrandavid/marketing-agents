@@ -1222,7 +1222,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
+            "revision": "65acc0c4f84d7e970580704c680221d249c32008",
             "date": "2026-12-23"
           }
         },
@@ -1258,7 +1258,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
+            "revision": "65acc0c4f84d7e970580704c680221d249c32008",
             "date": "2026-12-23"
           }
         },

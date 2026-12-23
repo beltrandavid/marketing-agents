@@ -93,6 +93,13 @@ evidence:
     result: pass
     source: "npm run test (selectors 'msf WI-21')"
     limitations: "Local run of the whole suite at this revision after the review fixes (362 tests passed, with lint, typecheck, and a console production build). Postgres 16 here, 17 in CI and on Neon. Not run on Neon. WI-21-T08 migrates as a non-superuser owner on stock Postgres, which is expected to match Neon but is not Neon. WI-21-T07 remains the owner's manual check."
+  - scenarios: [WI-21-T04, WI-21-T06]
+    revision: "65acc0c4f84d7e970580704c680221d249c32008"
+    date: "2026-12-23"
+    environment: "Local container, Node 22.24.0, Postgres 16.16 with PostGIS 3.4 installed from apt"
+    result: pass
+    source: "npm run test (selectors 'msf WI-21')"
+    limitations: "Local run of the whole suite at this revision after the second review pass (363 tests passed, with lint and typecheck). The three new checks (a shared main line after an erasure, a reordered page while a question is open, a bare name) failed against the previous revision's code. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
 ---
 
 # WI-21: Account maps show each organization's people by role, with active status
