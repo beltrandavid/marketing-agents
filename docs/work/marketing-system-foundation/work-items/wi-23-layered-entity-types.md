@@ -141,7 +141,7 @@ Follow the design's entity types section. Resolution order is base, industry anc
 ## Delivery
 
 - **Implementation:** Implemented in the PG-08 pull request. Delivery group: PG-08.
-- **Pull request:** Recorded when the PG-08 pull request opens.
+- **Pull request:** https://github.com/videofactsai/marketing-agents/pull/4
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** The platform and prospect-discovery feature entries describe what is implemented.
