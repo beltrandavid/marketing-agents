@@ -183,9 +183,16 @@ export default async function ContractPage({
   // An unapproved entity type shows what approving it would change, computed from the records stored now.
   const preview =
     contract.kind === "entity_schema" && layer && !contract.approvedAt ? await previewEntitySchema(db(), ctx, contract.contractId, contract.version) : null;
-  // Inherited fields are offered as checkboxes, so hiding or requiring one needs no typing.
+  // Fields are offered as checkboxes, so hiding or requiring one needs no typing. Only an inherited field can be
+  // hidden; any field can be required, including one this tenant added. A stored choice is always offered, so
+  // saving the form never drops it unseen.
+  const keys = (type: ResolvedEntityType) => type.fields.map((field) => field.key);
+  const stored = (name: "hideFields" | "requireFields") => (Array.isArray(data[name]) ? (data[name] as string[]) : []);
   const choices: FieldChoices = layer
-    ? { hideFields: layer.industry.fields.map((field) => field.key), requireFields: layer.industry.fields.map((field) => field.key) }
+    ? {
+        hideFields: [...new Set([...keys(layer.industry), ...stored("hideFields")])],
+        requireFields: [...new Set([...keys(layer.industry), ...keys(layer.resolved), ...stored("requireFields")])],
+      }
     : {};
 
   return (

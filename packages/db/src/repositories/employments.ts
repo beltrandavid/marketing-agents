@@ -222,17 +222,20 @@ export async function recordRoleEnded(
  * before and that are not in `listed` get an `absent` observation, so they become departed unless
  * another source listed them later. Record the listed roles themselves first, with `recordRole` or
  * `writePerson`. A snapshot that lists nobody is refused: it is more likely a broken page than an empty staff.
+ * `unresolved` names the people that a candidate from this snapshot may be while it waits in review (the
+ * `matchedIds` of a `review` result): they may well still be listed, so their roles are left as they are.
  */
 export async function recordRosterSnapshot(
   db: Database,
   ctx: TenantContext,
-  input: { organizationId: string; source: ObservationSource; listed: string[] },
+  input: { organizationId: string; source: ObservationSource; listed: string[]; unresolved?: string[] },
   options: { now?: Date } = {},
 ): Promise<{ departed: string[] }> {
   requireTenant(ctx, "recordRosterSnapshot");
   const now = options.now ?? new Date();
   const source = parseSource(input.source, now);
   const listed = [...new Set(input.listed.map((id) => canonicalId(id, "listed")))];
+  const unresolved = [...new Set((input.unresolved ?? []).map((id) => canonicalId(id, "unresolved")))];
   if (listed.length === 0) {
     throw new ValidationError([{ path: "listed", message: "A snapshot that lists nobody cannot show that anyone left" }]);
   }
@@ -253,7 +256,7 @@ export async function recordRosterSnapshot(
       throw new ValidationError([{ path: "listed", message: "Every listed role must be stored for this organization first" }]);
     }
     const before = await tx
-      .selectDistinct({ id: employments.id, status: employments.status })
+      .selectDistinct({ id: employments.id, status: employments.status, personId: employments.personId })
       .from(employments)
       .innerJoin(
         employmentObservations,
@@ -270,7 +273,7 @@ export async function recordRosterSnapshot(
       );
     const departed: string[] = [];
     for (const role of before) {
-      if (listed.includes(role.id)) continue;
+      if (listed.includes(role.id) || unresolved.includes(role.personId)) continue;
       const row = await addObservation(tx, ctx, role.id, "absent", source, now);
       if (row.status === "departed" && role.status !== "departed") departed.push(role.id);
     }

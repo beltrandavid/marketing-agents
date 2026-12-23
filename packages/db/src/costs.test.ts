@@ -7,7 +7,7 @@ import { costEntries } from "./schema";
 import { listEvents, recordEvent } from "./repositories/events";
 import { createTenant, setKillSwitch } from "./repositories/tenants";
 import { TenantRequiredError } from "./errors";
-import { makeTenant, openTestDatabase, testAgent } from "./testing";
+import { asOperator, makeTenant, openTestDatabase, testAgent, testOperator } from "./testing";
 import { tenantContext } from "./tenant-context";
 
 let handle: DatabaseHandle;
@@ -82,7 +82,7 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
     expect(await reserveCost(handle.db, ctx, reservation(run.id, "stopped"))).toMatchObject({ ok: false, scope: "kill_switch" });
     // Replaying a reservation made before the switch was engaged is refused too.
     expect(await reserveCost(handle.db, ctx, reservation(run.id, "before"))).toMatchObject({ ok: false, scope: "kill_switch" });
-    await setKillSwitch(handle.db, ctx, false);
+    await setKillSwitch(handle.db, asOperator(ctx), false);
     expect(await reserveCost(handle.db, ctx, reservation(run.id, "resumed"))).toMatchObject({ ok: true });
   });
 
@@ -117,7 +117,7 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
   });
 
   it("enforces the tenant's monthly cap across runs, categories and concurrent reservations", async () => {
-    const tenant = await createTenant(handle.db, testAgent, { name: "Capped tenant", slug: `capped-${Date.now()}`, monthlyCostCapUsd: 1 });
+    const tenant = await createTenant(handle.db, testOperator, { name: "Capped tenant", slug: `capped-${Date.now()}`, monthlyCostCapUsd: 1 });
     const ctx = tenantContext(tenant.id, testAgent);
     const first = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 10 });
     const second = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 10 });
@@ -140,7 +140,7 @@ describe("msf WI-04-T04: cost records cannot be gamed around the caps", () => {
     expect(await callGate(handle.db, ctx, { runId: run.id, tool: "test.tool" })).toEqual({ open: true });
     await setKillSwitch(handle.db, ctx, true);
     expect(await callGate(handle.db, ctx, { runId: run.id, tool: "test.tool" })).toEqual({ open: false, scope: "kill_switch" });
-    await setKillSwitch(handle.db, ctx, false);
+    await setKillSwitch(handle.db, asOperator(ctx), false);
     await finishRun(handle.db, ctx, run.id, "halted", "test");
     expect(await callGate(handle.db, ctx, { runId: run.id, tool: "test.tool" })).toEqual({ open: false, scope: "run_not_running" });
   });

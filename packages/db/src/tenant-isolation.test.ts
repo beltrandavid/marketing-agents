@@ -177,7 +177,7 @@ describe("msf WI-03-T01: cross-tenant access is refused", () => {
         }),
     ],
     ["settleCost", () => settleCost(handle.db, tenantA, b.reservation!, 0.1)],
-    ["resolveOrganizationReview", () => resolveOrganizationReview(handle.db, tenantA, b.reviewItem!, { action: "reject" })],
+    ["resolveOrganizationReview", () => resolveOrganizationReview(handle.db, asOperator(tenantA), b.reviewItem!, { action: "reject" })],
   ];
 
   it.each(attempts)("%s refuses tenant B's record and logs the refusal", async (_operation, attempt) => {

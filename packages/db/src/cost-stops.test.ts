@@ -4,10 +4,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DatabaseHandle } from "./client";
 import { OperatorRequiredError, ValidationError } from "./errors";
 import { recordConsent } from "./repositories/consent";
+import { approveContract, saveContract } from "./repositories/contracts";
 import { callGate, DEFAULT_TENANT_MONTHLY_CAP_USD, finishRun, getRun, MAX_RUN_CAP_USD, monthlyCostSummary, reserveCost, settleCost, startRun } from "./repositories/costs";
 import { writeContactPoint, writeOrganization } from "./repositories/entities";
 import { listEvents } from "./repositories/events";
-import { createTenant, getTenant, setTenantLimits } from "./repositories/tenants";
+import { createTenant, getTenant, setKillSwitch, setTenantLimits } from "./repositories/tenants";
 import { clearToolStop, isToolStopped, listToolStops, recordToolOutcome } from "./repositories/tool-stops";
 import { costEntries } from "./schema";
 import { asOperator, externalSource, makeTenant, openTestDatabase, testAgent, testOperator } from "./testing";
@@ -77,6 +78,23 @@ describe("msf WI-24-T01: a call that costs more than its maximum stops the tool 
     expect(await clearToolStop(handle.db, testOperator, tool)).toBe(false);
     expect(await reserveCost(handle.db, second, call(runB.id, tool, "after"))).toMatchObject({ ok: true });
     expect(await listEvents(handle.db, first, { type: "tool.resumed" })).toHaveLength(1);
+  });
+
+  it("does not read the binary noise in a sum of prices as an overrun", async () => {
+    const tool = uniqueTool();
+    const ctx = await makeTenant(handle);
+    const run = await newRun(ctx);
+    const reserved = await reserveCost(handle.db, ctx, call(run.id, tool, "three-results", 0.3));
+    if (!reserved.ok) throw new Error("setup");
+    // Three results at 0.10 each: 0.30000000000000004 in floating point, and exactly the maximum.
+    expect(3 * 0.1).not.toBe(0.3);
+    expect(await settleCost(handle.db, ctx, reserved.reservationId, 3 * 0.1)).toEqual({ overrunUsd: null });
+    expect(await isToolStopped(handle.db, tool)).toBe(false);
+    // The smallest real overrun still counts.
+    const next = await reserveCost(handle.db, ctx, call(run.id, tool, "one-more", 0.3));
+    if (!next.ok) throw new Error("setup");
+    expect(await settleCost(handle.db, ctx, next.reservationId, 0.3001)).toEqual({ overrunUsd: "0.0001" });
+    expect(await clearToolStop(handle.db, testOperator, tool)).toBe(true);
   });
 });
 
@@ -167,6 +185,37 @@ describe("msf WI-24-T03: every tenant and run has a cap, and an overrun always c
 });
 
 describe("msf WI-24-T04: decisions that let agents spend or send belong to an operator", () => {
+  it("lets only an operator approve a contract, and lets nobody edit or delete a stored version", async () => {
+    const ctx = await makeTenant(handle);
+    const draft = await saveContract(handle.db, ctx, { kind: "business_profile", data: { name: "Approval Test Co", businessModel: "b2b", jurisdictions: ["US-CA"] } });
+    await expect(approveContract(handle.db, ctx, draft.contractId, 1)).rejects.toBeInstanceOf(OperatorRequiredError);
+    const approved = await approveContract(handle.db, asOperator(ctx), draft.contractId, 1);
+    expect(approved.approvedBy).toMatch(/^operator:/);
+    // Drizzle wraps a database error; the trigger's own message is its cause.
+    const refusal = (statement: ReturnType<typeof sql>) =>
+      handle.db.execute(statement).then(
+        () => "accepted",
+        (error: { cause?: { message?: string } }) => error.cause?.message ?? String(error),
+      );
+    const mine = sql`tenant_id = ${ctx.tenantId} AND contract_id = ${draft.contractId}`;
+    expect(await refusal(sql`UPDATE contract_versions SET data = '{}' WHERE ${mine}`)).toMatch(/immutable/);
+    expect(await refusal(sql`UPDATE contract_versions SET approved_by = 'agent:x' WHERE ${mine}`)).toMatch(/immutable/);
+    expect(await refusal(sql`DELETE FROM contract_versions WHERE ${mine}`)).toMatch(/immutable/);
+  });
+
+  it("lets anything engage the kill switch, and only an operator release it or create a tenant", async () => {
+    const ctx = await makeTenant(handle);
+    const run = await newRun(ctx);
+    await setKillSwitch(handle.db, ctx, true);
+    await expect(setKillSwitch(handle.db, ctx, false)).rejects.toBeInstanceOf(OperatorRequiredError);
+    expect(await reserveCost(handle.db, ctx, call(run.id, uniqueTool(), "while-stopped"))).toMatchObject({ ok: false, scope: "kill_switch" });
+    await setKillSwitch(handle.db, asOperator(ctx), false);
+    expect(await reserveCost(handle.db, ctx, call(run.id, uniqueTool(), "after-release"))).toMatchObject({ ok: true });
+    await expect(createTenant(handle.db, testAgent, { name: "Agent made", slug: `agent-${randomUUID().slice(0, 8)}`, monthlyCostCapUsd: 99_999 })).rejects.toBeInstanceOf(
+      OperatorRequiredError,
+    );
+  });
+
   it("lets an agent record an opt-out but not a grant of consent", async () => {
     const ctx = await makeTenant(handle);
     const organization = await writeOrganization(handle.db, ctx, {

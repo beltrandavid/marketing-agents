@@ -13,10 +13,10 @@ import {
 } from "@marketing-agents/core";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
-import type { Database, Queryable } from "../client";
+import type { Database, Queryable, Transaction } from "../client";
 import { refuseFutureTime } from "../clock";
 import { ValidationError } from "../errors";
-import { consentRecords, suppressions } from "../schema";
+import { consentRecords, contactPoints, suppressions } from "../schema";
 import { createdBy, requireTenant, type TenantContext } from "../tenant-context";
 import { applyDeliverability, getContactPoint } from "./entities";
 import { recordEvent } from "./events";
@@ -25,6 +25,23 @@ import { recordEvent } from "./events";
  * The consent and suppression ledger (REQ-004). Insert-only: there is no update or delete function,
  * and database triggers reject UPDATE, DELETE, and TRUNCATE. A correction is a new record.
  */
+
+/** What an erased record's evidence holds, the same value `erase_person` writes. */
+const ERASED_EVIDENCE = { erased: true };
+
+/**
+ * Whether the contact point was erased on request, read under a lock that an erasure waits for. A decision to
+ * stop contacting an erased address is still recorded, but without the caller's evidence: erasure blanks the
+ * evidence stored so far, and nothing personal may be added after it.
+ */
+async function erasedUnderLock(tx: Transaction, ctx: TenantContext, contactPointId: string, lock: "share" | "update" = "share"): Promise<boolean> {
+  const [point] = await tx
+    .select({ erasedAt: contactPoints.erasedAt })
+    .from(contactPoints)
+    .where(and(eq(contactPoints.tenantId, ctx.tenantId), eq(contactPoints.id, contactPointId)))
+    .for(lock);
+  return Boolean(point?.erasedAt);
+}
 
 export async function recordConsent(
   db: Database,
@@ -46,6 +63,10 @@ export async function recordConsent(
     throw new ValidationError([{ path: "channel", message: `This contact point is on ${point.channel}` }]);
   }
   return db.transaction(async (tx) => {
+    const erased = await erasedUnderLock(tx, ctx, contactPointId);
+    if (erased && parsed.data.action === "grant") {
+      throw new ValidationError([{ path: "action", message: "This address was erased on request, so no consent can be recorded for it" }]);
+    }
     const [row] = await tx
       .insert(consentRecords)
       .values({
@@ -56,7 +77,7 @@ export async function recordConsent(
         purpose: parsed.data.purpose,
         channel: parsed.data.channel,
         jurisdiction: parsed.data.jurisdiction,
-        evidence: parsed.data.evidence,
+        evidence: erased ? ERASED_EVIDENCE : parsed.data.evidence,
         effectiveAt: parsed.data.effectiveAt,
         expiresAt: parsed.data.expiresAt ?? null,
         recordedBy: createdBy(ctx),
@@ -92,6 +113,8 @@ export async function recordSuppression(
   refuseFutureTime(parsed.data.effectiveAt, "effectiveAt");
   const point = await getContactPoint(db, ctx, contactPointId);
   return db.transaction(async (tx) => {
+    // A bounce goes on to update the row, so the stronger lock is taken at once: two bounces cannot deadlock.
+    const erased = await erasedUnderLock(tx, ctx, contactPointId, "update");
     const [row] = await tx
       .insert(suppressions)
       .values({
@@ -99,7 +122,7 @@ export async function recordSuppression(
         contactPointId,
         channel: point.channel,
         reason: parsed.data.reason,
-        evidence: parsed.data.evidence,
+        evidence: erased ? ERASED_EVIDENCE : parsed.data.evidence,
         effectiveAt: parsed.data.effectiveAt,
         recordedBy: createdBy(ctx),
       })

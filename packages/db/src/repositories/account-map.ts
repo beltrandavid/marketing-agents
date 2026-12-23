@@ -188,6 +188,7 @@ export async function accountMap(
       FROM tree t
       JOIN organization_relationships r
         ON r.tenant_id = ${ctx.tenantId} AND r.from_organization_id = t.id AND r.kind = 'parent_of' AND r.valid_to IS NULL
+        AND (r.valid_from IS NULL OR r.valid_from <= now())
       WHERE t.depth < ${MAX_DEPTH} AND NOT r.to_organization_id = ANY (t.path)
     ),
     -- An organization reached by two routes appears once, at its shortest distance.

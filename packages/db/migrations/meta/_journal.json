@@ -50,6 +50,13 @@
       "when": 1798011904632,
       "tag": "0006_contract_immutability_and_erasure",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798015920230,
+      "tag": "0007_erasure_locks_and_cleanup",
+      "breakpoints": true
     }
   ]
 }

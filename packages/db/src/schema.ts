@@ -382,7 +382,7 @@ export const contactPoints = pgTable(
     check("contact_points_owner", sql`${t.organizationId} IS NOT NULL OR ${t.personId} IS NOT NULL OR ${t.erasedAt} IS NOT NULL`),
     check(
       "contact_points_erased",
-      sql`${t.erasedAt} IS NULL OR (${t.organizationId} IS NULL AND ${t.personId} IS NULL AND ${t.value} = ${t.normalizedValue} AND cardinality(${t.permittedUses}) = 0)`,
+      sql`${t.erasedAt} IS NULL OR (${t.organizationId} IS NULL AND ${t.personId} IS NULL AND ${t.value} = ${t.normalizedValue} AND cardinality(${t.permittedUses}) = 0 AND ${t.deliverability} = 'unverified' AND ${t.deliverabilityCheckedAt} IS NULL AND ${t.deliverabilityVerifier} IS NULL)`,
     ),
     index("contact_points_person_idx").on(t.tenantId, t.personId),
     index("contact_points_organization_idx").on(t.tenantId, t.organizationId),
@@ -493,6 +493,8 @@ export const entityReviewItems = pgTable(
     entityType: text("entity_type", { enum: ["organization", "person"] }).notNull(),
     reason: text("reason").notNull(),
     candidate: jsonb("candidate").notNull(),
+    /** What makes a later sighting the same candidate, so it is asked about once. Set for people. */
+    candidateKey: text("candidate_key"),
     matchedIds: uuid("matched_ids").array().notNull(),
     status: text("status", { enum: ["open", "merged", "created", "rejected"] }).notNull().default("open"),
     createdBy: text("created_by").notNull(),
@@ -502,7 +504,10 @@ export const entityReviewItems = pgTable(
     resolvedBy: text("resolved_by"),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   },
-  (t) => [index("entity_review_items_open_idx").on(t.tenantId, t.status)],
+  (t) => [
+    index("entity_review_items_open_idx").on(t.tenantId, t.status),
+    index("entity_review_items_candidate_idx").on(t.tenantId, t.entityType, t.candidateKey, t.createdAt),
+  ],
 );
 
 export const consentRecords = pgTable(

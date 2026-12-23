@@ -7,6 +7,9 @@
 --   function has through SECURITY DEFINER. Once the apps run as a role that does not own the tables, setting the
 --   marker by hand is not enough.
 -- Functions and triggers only: no rewrite, brief lock. Fix forward with a new migration.
+-- Edited once before it was ever merged or applied outside a test database: as first written, erase_person carried
+-- `SET marketing.erasing = 'on'`, which Postgres refuses from any role that is not a superuser, so the file could
+-- not be applied on Neon at all and no later migration could have repaired that.
 SET LOCAL lock_timeout = '2s';--> statement-breakpoint
 SET LOCAL statement_timeout = '30s';--> statement-breakpoint
 CREATE FUNCTION reject_contract_version_change() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -57,7 +60,6 @@ $$;--> statement-breakpoint
 CREATE FUNCTION erase_person(p_tenant uuid, p_person uuid, p_actor text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, pg_temp
-SET marketing.erasing = 'on'
 AS $$
 DECLARE
   erased CONSTANT jsonb := '{"erased": true}';
@@ -78,6 +80,12 @@ BEGIN
   SELECT coalesce(array_agg(id), '{}') INTO review_ids FROM entity_review_items
     WHERE tenant_id = p_tenant AND entity_type = 'person' AND (resolved_entity_id = p_person OR p_person = ANY (matched_ids));
   subject_ids := (p_person || point_ids || employment_ids || lead_ids || review_ids)::text[];
+
+  -- The marker that lets the ledger triggers accept the changes below. It is set here, in the body, and not with a
+  -- SET clause on the function: only a superuser may attach a custom setting to a function, and the role that runs
+  -- migrations on Neon is not one. It is set back before returning; if anything below fails, the failed statement's
+  -- transaction or savepoint takes the setting back with it.
+  PERFORM set_config('marketing.erasing', 'on', true);
 
   UPDATE consent_records SET evidence = erased
     WHERE tenant_id = p_tenant AND contact_point_id = ANY (point_ids) AND evidence <> erased;
@@ -109,6 +117,7 @@ BEGIN
         permitted_uses = '{}', erased_at = now(), version = version + 1
     WHERE tenant_id = p_tenant AND id = ANY (point_ids);
   DELETE FROM people WHERE tenant_id = p_tenant AND id = p_person;
+  PERFORM set_config('marketing.erasing', 'off', true);
 
   RETURN jsonb_build_object(
     'contactPoints', cardinality(point_ids), 'roles', cardinality(employment_ids),

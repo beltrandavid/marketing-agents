@@ -2,13 +2,14 @@ import { EntityTypeRegistry } from "@marketing-agents/core";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DatabaseHandle } from "./client";
-import { AccessRefusedError, OperatorRequiredError, ValidationError } from "./errors";
+import { AccessRefusedError, OperatorRequiredError, ValidationError, VersionConflictError } from "./errors";
 import { accountMap, recordOrganizationStatus, relateOrganizations } from "./repositories/account-map";
 import { checkContact, recordConsent, recordSuppression } from "./repositories/consent";
 import { approveContract, saveContract } from "./repositories/contracts";
 import { getEmployment, recordRole, recordRoleEnded, recordRosterSnapshot, sweepRoleStatus } from "./repositories/employments";
 import { createLead, getContactPoint, getPerson, listOpenReviewItems, listProvenance, recordDeliverability, writeContactPoint, writeOrganization } from "./repositories/entities";
 import { listEvents } from "./repositories/events";
+import { insertProvenance } from "./repositories/provenance";
 import { erasePerson, resolvePersonReview, writePerson, type PersonWriteResult } from "./repositories/people";
 import { latestScores, recordScore } from "./repositories/scores";
 import { setTenantLimits } from "./repositories/tenants";
@@ -156,6 +157,12 @@ describe("msf WI-21-T01: account map lists decision makers across a dealer group
     await relateOrganizations(handle.db, ctx, { from: a, to: b, kind: "parent_of", source });
     await relateOrganizations(handle.db, ctx, { from: b, to: a, kind: "parent_of", source });
     expect((await accountMap(handle.db, ctx, a)).map((organization) => organization.name)).toEqual(["Loop One", "Loop Two"]);
+    // A link that takes effect later is not part of today's map; one already in effect is.
+    const later = await dealer(ctx, "Loop Later");
+    const already = await dealer(ctx, "Loop Already");
+    await relateOrganizations(handle.db, ctx, { from: a, to: later, kind: "parent_of", source, validFrom: new Date(Date.now() + 86_400_000) });
+    await relateOrganizations(handle.db, ctx, { from: a, to: already, kind: "parent_of", source, validFrom: day(0) });
+    expect((await accountMap(handle.db, ctx, a)).map((organization) => organization.name).sort()).toEqual(["Loop Already", "Loop One", "Loop Two"]);
 
     const closed = await recordOrganizationStatus(handle.db, ctx, a, { status: "closed", source: externalSource("https://registry.example/loop", day(10)) });
     expect(closed.status).toBe("closed");
@@ -209,11 +216,122 @@ describe("msf WI-21-T04: one person at two organizations keeps both roles, and a
       outcome: "review",
     });
 
-    const merged = await resolvePersonReview(handle.db, ctx, item!.id, { action: "merge", personId: first.personId }, { now: day(1), registry });
+    await expect(resolvePersonReview(handle.db, ctx, item!.id, { action: "reject" })).rejects.toBeInstanceOf(OperatorRequiredError);
+    const merged = await resolvePersonReview(handle.db, asOperator(ctx), item!.id, { action: "merge", personId: first.personId }, { now: day(1), registry });
     expect(merged).toMatchObject({ status: "merged", resolvedEntityId: first.personId });
     const after = await handle.db.select().from(schema.employments).where(sql`${schema.employments.personId} = ${first.personId}`);
     expect(after.map((row) => row.rawTitle).sort()).toEqual(["GM", "General Manager", "Service Advisor"]);
     expect((await getPerson(handle.db, ctx, first.personId)).fullName).toBe("Jonathan Ortiz");
+  });
+
+  it("keeps recognizing two people who share a name, asks about a candidate once, and applies the answer", async () => {
+    const ctx = await dealerTenant();
+    const north = await dealer(ctx, "Valley Ford");
+    const south = await dealer(ctx, "Valley Nissan");
+    const northPage = "https://valleyford.example/staff";
+    const southPage = "https://valleynissan.example/staff";
+    const people = () => handle.db.select().from(schema.people).where(sql`${schema.people.tenantId} = ${ctx.tenantId}`);
+    const open = async () => (await listOpenReviewItems(handle.db, ctx)).filter((row) => row.entityType === "person");
+
+    const first = stored(await staff(ctx, north, northPage, "John Smith", "Sales Manager"));
+    // A John Smith at another dealer may be him or not. Three crawls of that page ask once.
+    const asked = await staff(ctx, south, southPage, "John Smith", "Service Manager");
+    expect(asked).toMatchObject({ outcome: "review", matchedIds: [first.personId] });
+    for (const at of [day(2), day(3)]) {
+      expect(await staff(ctx, south, southPage, "John Smith", "Service Manager", undefined, at, day(4))).toEqual(asked);
+    }
+    expect(await open()).toHaveLength(1);
+    // An operator says he is someone else. From then on each page's John Smith is the one who works there.
+    if (asked.outcome !== "review") throw new Error("setup");
+    const second = await resolvePersonReview(handle.db, asOperator(ctx), asked.reviewItemId, { action: "create" }, { now: day(4), registry });
+    expect(await people()).toHaveLength(2);
+    for (const at of [day(5), day(6)]) {
+      expect(await staff(ctx, north, northPage, "John Smith", "Sales Manager", undefined, at, day(7))).toEqual({
+        outcome: "merged",
+        personId: first.personId,
+        employmentId: first.employmentId,
+      });
+      expect(await staff(ctx, south, southPage, "Mr. John Smith Jr.", "Service Manager", undefined, at, day(7))).toMatchObject({
+        outcome: "merged",
+        personId: second.resolvedEntityId,
+      });
+    }
+    expect(await open()).toHaveLength(0);
+    expect(await people()).toHaveLength(2);
+    // The page still lists him and the write said so, so the roster check does not mark him departed.
+    const snapshot = await recordRosterSnapshot(
+      handle.db,
+      ctx,
+      { organizationId: north, source: externalSource(northPage, day(6)), listed: [first.employmentId!] },
+      { now: day(7) },
+    );
+    expect(snapshot).toEqual({ departed: [] });
+    expect((await getEmployment(handle.db, ctx, first.employmentId!)).status).toBe("active");
+
+    // A shortened name is asked about once too, and a rejection is remembered instead of queued again.
+    const short = await staff(ctx, north, northPage, "J. Smith", "Finance Manager", undefined, day(6), day(7));
+    expect(short).toMatchObject({ outcome: "review" });
+    expect(await staff(ctx, north, northPage, "J. Smith", "Finance Manager", undefined, day(8), day(9))).toEqual(short);
+    if (short.outcome !== "review") throw new Error("setup");
+    // While it waits, the people it may be are not marked departed by a page that lists only the short name.
+    const other = stored(await staff(ctx, north, northPage, "Dana Reyes", "Controller", undefined, day(8), day(9)));
+    const waiting = await recordRosterSnapshot(
+      handle.db,
+      ctx,
+      { organizationId: north, source: externalSource(northPage, day(8)), listed: [other.employmentId!], unresolved: short.matchedIds },
+      { now: day(9) },
+    );
+    expect(waiting).toEqual({ departed: [] });
+    await resolvePersonReview(handle.db, asOperator(ctx), short.reviewItemId, { action: "reject" }, { now: day(9), registry });
+    expect(await staff(ctx, north, northPage, "J. Smith", "Finance Manager", undefined, day(10), day(11))).toEqual({ outcome: "rejected", reviewItemId: short.reviewItemId });
+    expect(await open()).toHaveLength(0);
+    expect(await people()).toHaveLength(3);
+  });
+
+  it("does not merge two entries of one name on one page, or two people who share a team mailbox", async () => {
+    const ctx = await dealerTenant();
+    const rooftop = await dealer(ctx, "Lakeside Chevrolet");
+    const page = "https://lakesidechevrolet.example/staff";
+    const people = () => handle.db.select().from(schema.people).where(sql`${schema.people.tenantId} = ${ctx.tenantId}`);
+    const listedWith = (fullName: string, title: string, point: { channel: "phone" | "email"; value: string }) =>
+      writePerson(
+        handle.db,
+        ctx,
+        {
+          fields: from(page, { fullName }, day(0)),
+          contactPoints: [{ ...point, region: "US", obtainedVia: "published_on_business_site", permittedUses: ["marketing"], provenance: externalSource(page, day(0)) }],
+          role: { organizationId: rooftop, title, source: externalSource(page, day(0)) },
+        },
+        { now: day(1), registry },
+      );
+
+    // One snapshot lists Jose Garcia twice, with different titles and phones: possibly two people.
+    const sales = stored(await listedWith("Jose Garcia", "Sales Consultant", { channel: "phone", value: "(714) 555-0101" }));
+    const finance = await listedWith("Jose Garcia", "Finance Manager", { channel: "phone", value: "(714) 555-0102" });
+    expect(finance).toMatchObject({ outcome: "review", matchedIds: [sales.personId] });
+    const [item] = (await listOpenReviewItems(handle.db, ctx)).filter((row) => row.entityType === "person");
+    expect(item).toMatchObject({ reason: "same_name_same_page" });
+    // Processing the first entry again is still the same person and the same role.
+    expect(await listedWith("Jose Garcia", "Sales Consultant", { channel: "phone", value: "(714) 555-0101" })).toEqual({
+      outcome: "merged",
+      personId: sales.personId,
+      employmentId: sales.employmentId,
+    });
+    // Told they are two people, later crawls tell them apart by title.
+    if (finance.outcome !== "review") throw new Error("setup");
+    const second = await resolvePersonReview(handle.db, asOperator(ctx), finance.reviewItemId, { action: "create" }, { now: day(1), registry });
+    expect(second.resolvedEntityId).not.toBe(sales.personId);
+    expect(await staff(ctx, rooftop, page, "Jose Garcia", "Finance Manager", undefined, day(5), day(6))).toMatchObject({ outcome: "merged", personId: second.resolvedEntityId });
+    expect(await staff(ctx, rooftop, page, "Jose Garcia", "Sales Consultant", undefined, day(5), day(6))).toMatchObject({ outcome: "merged", personId: sales.personId });
+
+    // A title is not a first name, and the office mailbox is not either doctor's own address.
+    const ana = stored(await listedWith("Dr. Ana Ruiz", "Owner", { channel: "email", value: "office@lakesidechevrolet.example" }));
+    const alan = await listedWith("Dr. Alan Ruiz", "Service Director", { channel: "email", value: "office@lakesidechevrolet.example" });
+    expect(alan).toMatchObject({ outcome: "created" });
+    expect(stored(alan).personId).not.toBe(ana.personId);
+    // The same doctor without the title is the same person.
+    expect(await staff(ctx, rooftop, page, "Ana Ruiz", "Owner", undefined, day(5), day(6))).toMatchObject({ outcome: "merged", personId: ana.personId });
+    expect(await people()).toHaveLength(4);
   });
 
   it("marks a role departed when the page that listed it stops, and reopens it when a source lists it again", async () => {
@@ -339,6 +457,7 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
       effectiveAt: day(0),
     });
     await recordSuppression(handle.db, ctx, phone.contactPoint.id, { reason: "complaint", evidence: { note: "Casey Monroe asked us to stop calling" }, effectiveAt: day(0) });
+    await recordDeliverability(handle.db, ctx, phone.contactPoint.id, { status: "valid", checkedAt: day(0), verifier: "test-verifier" });
     await recordScore(handle.db, ctx, { entityType: "person", entityId: person.personId, scorer: "fit", scorerVersion: "1", value: 0.8, confidence: 0.6, breakdown: { title: "General Manager" } });
     const profile = await saveContract(handle.db, ctx, { kind: "business_profile", data: { name: "Buyer service", businessModel: "b2b", jurisdictions: ["US-CA"] } });
     const audience = await saveContract(handle.db, ctx, {
@@ -374,6 +493,7 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
 
     // Each address is reduced to its channel and normalized value, with nothing saying whose it was.
     const points = await handle.db.select().from(schema.contactPoints).where(sql`${schema.contactPoints.tenantId} = ${ctx.tenantId}`);
+    for (const point of points) expect(point).toMatchObject({ deliverability: "unverified", deliverabilityCheckedAt: null, deliverabilityVerifier: null });
     expect(points.map((point) => [point.channel, point.value, point.normalizedValue, point.personId, point.organizationId, point.obtainedVia, point.permittedUses.length, point.erasedAt !== null]).sort()).toEqual([
       ["email", "casey.monroe@harborkia.example", "casey.monroe@harborkia.example", null, null, "erased", 0, true],
       ["phone", "+17145550142", "+17145550142", null, null, "erased", 0, true],
@@ -387,6 +507,29 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
       ["phone", "complaint", { erased: true }],
       ["phone", "opt_out", { source: "erasure_request" }],
     ]);
+
+    // Nothing personal can be added afterwards. A grant is refused; a later decision to stop is kept without its
+    // evidence; a late deliverability result changes nothing and writes no event.
+    const typed = { form: "newsletter", typedName: "Casey Monroe" };
+    const consent = { purpose: "marketing", channel: "email", jurisdiction: "US-CA", evidence: typed, effectiveAt: day(0) } as const;
+    await expect(recordConsent(handle.db, asOperator(ctx), email!.id, { action: "grant", basis: "express_consent", ...consent })).rejects.toMatchObject({
+      fieldErrors: [{ path: "action" }],
+    });
+    const revokedId = await recordConsent(handle.db, ctx, email!.id, { action: "revoke", ...consent });
+    const [revoked] = await handle.db.select().from(schema.consentRecords).where(sql`${schema.consentRecords.id} = ${revokedId}`);
+    expect(revoked).toMatchObject({ action: "revoke", evidence: { erased: true } });
+    const bounceId = await recordSuppression(handle.db, ctx, phone.contactPoint.id, { reason: "bounce", evidence: { note: "Casey Monroe's line is disconnected" }, effectiveAt: day(0) });
+    const [bounce] = await handle.db.select().from(schema.suppressions).where(sql`${schema.suppressions.id} = ${bounceId}`);
+    expect(bounce).toMatchObject({ reason: "bounce", evidence: { erased: true } });
+    const late = await recordDeliverability(handle.db, ctx, phone.contactPoint.id, { status: "invalid", checkedAt: day(0), verifier: "test-verifier" });
+    expect(late).toMatchObject({ deliverability: "unverified", deliverabilityCheckedAt: null, deliverabilityVerifier: null });
+    expect((await listEvents(handle.db, ctx, { type: "contact_point.verified", subjectId: phone.contactPoint.id })).map((event) => event.payload)).toEqual([{ erased: true }]);
+    await expect(
+      recordScore(handle.db, ctx, { entityType: "person", entityId: person.personId, scorer: "fit", scorerVersion: "1", value: 0.8, confidence: 0.6, breakdown: {} }),
+    ).rejects.toBeInstanceOf(AccessRefusedError);
+    await expect(
+      recordScore(handle.db, ctx, { entityType: "lead", entityId: lead.id, scorer: "fit", scorerVersion: "1", value: 0.8, confidence: 0.6, breakdown: {} }),
+    ).rejects.toBeInstanceOf(AccessRefusedError);
 
     // A send to either address is still refused, whatever consent said before.
     expect(await checkContact(handle.db, ctx, email!.id, "email", "marketing")).toMatchObject({ allowed: false });
@@ -402,6 +545,19 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
     // Found again on the same page later: nothing is stored, and the address stays opted out.
     expect(await staff(ctx, north, page, "Casey Monroe", "General Manager", "casey.monroe@harborkia.example")).toEqual({ outcome: "erased" });
     expect(await count("people")).toBe(0);
+    // The same holds when only the phone number comes back, under any name: the name was not kept to compare.
+    const byPhone = await writePerson(
+      handle.db,
+      ctx,
+      {
+        fields: from(page, { fullName: "Casey Monroe" }, day(0)),
+        contactPoints: [{ channel: "phone", value: "714-555-0142", region: "US", obtainedVia: "published_on_business_site", permittedUses: ["marketing"], provenance: externalSource(page, day(0)) }],
+        role: { organizationId: north, title: "General Manager", source: externalSource(page, day(0)) },
+      },
+      { now: day(1), registry },
+    );
+    expect(byPhone).toEqual({ outcome: "erased" });
+    expect(await count("people")).toBe(0);
     const rewritten = await writeContactPoint(handle.db, ctx, {
       organizationId: north,
       channel: "email",
@@ -412,7 +568,44 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
     });
     expect(rewritten).toMatchObject({ created: false, contactPoint: { id: email!.id, value: "casey.monroe@harborkia.example", organizationId: null } });
     expect(await count("field_provenance", sql`entity_type = 'contact_point'`)).toBe(0);
-    await expect(erasePerson(handle.db, asOperator(ctx), person.personId)).rejects.toBeInstanceOf(AccessRefusedError);
+    // Asked a second time, it reports that it was already done; an id that was never here is still refused.
+    await expect(erasePerson(handle.db, asOperator(ctx), person.personId)).rejects.toBeInstanceOf(VersionConflictError);
+    await expect(erasePerson(handle.db, asOperator(ctx), "7b0c4f0e-5d5e-4e0a-9d59-3f1f5f6f7a10")).rejects.toBeInstanceOf(AccessRefusedError);
+    expect(await listEvents(handle.db, ctx, { type: "person.deleted" })).toHaveLength(1);
+  });
+
+  it("waits for a writer that holds one of the person's addresses, then removes what it wrote", async () => {
+    const ctx = await dealerTenant();
+    const rooftop = await dealer(ctx, "Canyon Mazda");
+    const page = "https://canyonmazda.example/staff";
+    const person = stored(await staff(ctx, rooftop, page, "Lee Ortega", "General Manager", "lee@canyonmazda.example"));
+    const [point] = await handle.db.select().from(schema.contactPoints).where(sql`${schema.contactPoints.personId} = ${person.personId}`);
+    const provenance = () =>
+      handle.db.execute<{ n: string }>(sql`SELECT count(*) AS n FROM field_provenance WHERE tenant_id = ${ctx.tenantId} AND entity_type = 'contact_point'`);
+
+    // A second source for the address is being recorded when the erasure starts.
+    let commit!: () => void;
+    const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+    let wrote!: () => void;
+    const written = new Promise<void>((resolve) => (wrote = resolve));
+    const writer = handle.db.transaction(async (tx) => {
+      await tx.select().from(schema.contactPoints).where(sql`${schema.contactPoints.id} = ${point!.id}`).for("share");
+      await insertProvenance(tx, ctx, "contact_point", point!.id, [{ field: "value", value: "Lee@canyonmazda.example", provenance: externalSource("https://canyonmazda.example/contact") }]);
+      wrote();
+      await mayCommit;
+    });
+    await written;
+    let finished = false;
+    const erasure = erasePerson(handle.db, asOperator(ctx), person.personId).then((result) => {
+      finished = true;
+      return result;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(finished).toBe(false);
+    commit();
+    await writer;
+    expect(await erasure).toMatchObject({ contactPoints: 1 });
+    expect(Number((await provenance()).rows[0]!.n)).toBe(0);
   });
 
   it("keeps the ledgers closed to everything except the erasure itself", async () => {

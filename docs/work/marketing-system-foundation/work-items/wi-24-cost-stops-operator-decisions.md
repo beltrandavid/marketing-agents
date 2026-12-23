@@ -30,7 +30,7 @@ tests:
   requirements:
   - REQ-015
   kind: integration
-  path: ../../../../apps/worker/src/workflows/metered-run.test.ts
+  path: ../../../../packages/db/src/cost-stops.test.ts
   selector:
     runner: vitest
     name: msf WI-24-T02
@@ -49,6 +49,14 @@ tests:
   selector:
     runner: vitest
     name: msf WI-24-T04
+- id: WI-24-T05
+  requirements:
+  - REQ-015
+  kind: integration
+  path: ../../../../apps/worker/src/workflows/metered-run.test.ts
+  selector:
+    runner: vitest
+    name: msf WI-24-T05
 evidence:
   - scenarios: [WI-24-T01, WI-24-T02, WI-24-T03, WI-24-T04]
     revision: "1a1c419c8d7b9195a991405a0029310ae1b5e33b"
@@ -79,7 +87,7 @@ Closes the PR 2 review findings that matter before discovery makes its first pai
 - Every tenant has a monthly cap, $100 unless an admin sets another, and an admin can change it; no run can be capped above $100 (M2).
 - The circuit breaker counts a tool's consecutive failures per run, across every workflow sharing the run.
 - An overrun settled after its month ended counts in the month it is settled (L1).
-- Only an operator approves a contract, and an agent cannot record a grant of consent (M4). Contract versions cannot be edited or deleted in the database (part of M3).
+- Only an operator approves a contract, resolves a queued match, releases the kill switch, or creates a tenant, and an agent cannot record a grant of consent (M4, and M1 and M6 of the PR 4 review). Contract versions cannot be edited or deleted in the database (part of M3).
 - Server actions check their bound arguments, an edit must name the version it was based on, and a refused approval is reported (L5).
 - An email address given as an organization's domain is never a merge key (M6).
 
@@ -105,15 +113,15 @@ Settlement cannot refuse money already spent, so the cap is enforced where it ca
 
 - **Preconditions/input:** Two tenants with running runs, each holding a reservation for the same tool, and a second tool.
 - **Action:** Settle the first tenant's call above its reservation; then reserve and gate calls in both tenants; then clear the stop as an agent and as an operator.
-- **Expected result:** The overrun is recorded in full with a `tool.stopped` event; reservations and the call gate refuse the tool in both tenants with scope `tool_stopped`; the other tool is unaffected; only an operator can clear the stop, after which calls reserve again. In the worker, the second tenant's run ends without calling the tool, and each call is handed its maximum cost.
-- **Implementation/location:** Vitest against local Postgres, in `cost-stops.test.ts` and `metered-run.test.ts`. Selector name: `msf WI-24-T01`.
+- **Expected result:** The overrun is recorded in full with a `tool.stopped` event; reservations and the call gate refuse the tool in both tenants with scope `tool_stopped`; the other tool is unaffected; only an operator can clear the stop, after which calls reserve again. Three results at $0.10 settled against a $0.30 maximum are not an overrun, although their sum is not exactly 0.3 in floating point; $0.3001 is.
+- **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-24-T01`.
 
 ### WI-24-T02: Consecutive failures are counted per run, across workflows
 
-- **Preconditions/input:** A run shared by several workflows and a tool that fails.
-- **Action:** Let three workflows each fail once at the same time; separately, interleave failures with one success.
-- **Expected result:** The shared run halts with `circuit_open` on the third failure although no workflow saw more than one; a success starts the count again; a repeated record of the same call counts once; another run and another tool have their own counts.
-- **Implementation/location:** Vitest against local Postgres with DBOS, in `metered-run.test.ts` and `cost-stops.test.ts`. Selector name: `msf WI-24-T02`.
+- **Preconditions/input:** A run, a tool, and outcomes recorded under the ids of different workflows.
+- **Action:** Record failures from different workflows, interleave one success, and record one call twice.
+- **Expected result:** Failures from different workflows add up; a success starts the count again; a repeated record of the same call counts once; another run and another tool have their own counts.
+- **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-24-T02`.
 
 ### WI-24-T03: Every tenant and run has a cap, and an overrun always counts in a month
 
@@ -126,8 +134,15 @@ Settlement cannot refuse money already spent, so the cap is enforced where it ca
 
 - **Preconditions/input:** An agent actor, an operator actor, a service actor, a draft contract, and a contact point.
 - **Action:** Approve the contract and record a consent grant and a revocation as each actor.
-- **Expected result:** The agent's approval and grant are refused; the operator's and the service's grants are recorded; the agent's revocation is recorded. A stored contract version rejects edits and deletes in the database.
-- **Implementation/location:** Vitest against local Postgres, in `cost-stops.test.ts`, with the approval case in `contracts.test.ts` and the immutability case in `account-maps.test.ts`. Selector name: `msf WI-24-T04`.
+- **Expected result:** The agent's approval and grant are refused; the operator's and the service's grants are recorded; the agent's revocation is recorded. A stored contract version rejects edits and deletes in the database. Anything can engage the kill switch; only an operator can release it or create a tenant.
+- **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-24-T04`.
+
+### WI-24-T05: A worker run honors a tool stop and the shared failure count
+
+- **Preconditions/input:** Two tenants with metered runs calling the same tool, and a run shared by three workflows whose tool fails.
+- **Action:** Let the first tenant's call cost more than its maximum, then start the second tenant's run; let the three workflows each fail once at the same time.
+- **Expected result:** Each call is handed its maximum cost; after the overrun the second tenant's run ends without calling the tool; the shared run halts with `circuit_open` on the third failure although no workflow saw more than one.
+- **Implementation/location:** Vitest against local Postgres with DBOS. Selector name: `msf WI-24-T05`.
 
 ## Delivery
 
@@ -138,3 +153,4 @@ Settlement cannot refuse money already spent, so the cap is enforced where it ca
 - **Documentation:** The platform feature entry describes what is implemented.
 - **Database changes:** Recorded on WI-21, which shares migrations 0005 and 0006.
 - **Remaining limitations:** A tool's maximum is only as good as its own enforcement with the provider: calls already in flight when a stop opens can each still overrun once, and each is recorded in full. No real billable tool is registered yet, so the first one (WI-06) must show how it holds its provider to the maximum. A stop is cleared by hand; nothing checks that the tool's maximum was corrected first. Tool stops and cap events appear in the console, not as notifications. The run cap maximum and the default tenant cap are constants in code.
+- **From the PR 4 adversarial review, still open:** a run refused by a tool stop ends as `capped`, which is final, so it does not resume when the stop is cleared (L8), and the `tool.resumed` event is written only to the log of the tenant whose call opened the stop (L14). Failures are counted per run only: a provider outage halts each run after three failures and never stops the tool, and each failed call keeps its reservation as spent, so an outage can use up a tenant's monthly cap (M5). The first real tool (WI-06) needs a way to mark a failed call as not billed, and a cooling-off stop across runs. A tool whose maximum is $0 and that reports any cost is stopped, and any tenant's code can open a stop for any tool name by settling above a reservation (M4, the part that is not rounding). A tool that reports no cost or a cost that is not a number fails its run after the step's retries and is not stopped (L12). The breaker threshold a run may ask for is now capped at 10, and a tool name can be registered once (L11, fixed). A `service` or `system` actor can still record a consent grant, and any worker code can name itself one: the pipeline that first records consent needs a table of which actor may record which basis. The $100 default cap is per tenant and covers model, vendor, and sending costs together, while the owner's $100 was the vendor budget for the whole platform; the default is the owner's to choose.

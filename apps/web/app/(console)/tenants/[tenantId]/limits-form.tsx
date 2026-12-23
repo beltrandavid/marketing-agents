@@ -4,9 +4,15 @@ import { useActionState } from "react";
 import { FieldErrors, hasFieldError } from "../../field-errors";
 import { setTenantLimitsAction, type LimitsState } from "./actions";
 
+/** The stored amount with at least two decimals and every stored digit, so saving another field never rounds the cap. */
+function editableUsd(stored: string): string {
+  const [whole, decimals = ""] = stored.split(".");
+  return `${whole}.${decimals.replace(/0+$/, "").padEnd(2, "0")}`;
+}
+
 export function LimitsForm({ tenantId, monthlyCostCapUsd, freshnessDays }: { tenantId: string; monthlyCostCapUsd: string; freshnessDays: number }) {
   const [state, action, pending] = useActionState<LimitsState, FormData>(setTenantLimitsAction.bind(null, tenantId), {});
-  const values = state.values ?? { monthlyCostCapUsd: Number(monthlyCostCapUsd).toFixed(2), freshnessDays: String(freshnessDays) };
+  const values = state.values ?? { monthlyCostCapUsd: editableUsd(monthlyCostCapUsd), freshnessDays: String(freshnessDays) };
   const field = (name: "monthlyCostCapUsd" | "freshnessDays") => ({
     name,
     defaultValue: values[name],

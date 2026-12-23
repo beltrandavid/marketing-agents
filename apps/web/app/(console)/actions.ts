@@ -25,6 +25,10 @@ export async function createTenantAction(_state: CreateTenantState, formData: Fo
   if (cap !== undefined && !Number.isFinite(cap)) {
     return { errors: [{ path: "monthlyCostCapUsd", message: "Enter an amount in dollars" }], values, attempt: Date.now() };
   }
+  // Choosing a cap is the same decision as changing one later, which only an admin may do.
+  if (cap !== undefined && operator.role !== "admin") {
+    return { errors: [{ path: "monthlyCostCapUsd", message: "Only an admin can set a cap. Leave this blank for the default." }], values, attempt: Date.now() };
+  }
   let tenantId: string;
   try {
     const tenant = await createTenant(db(), { kind: "operator", id: operator.id }, {

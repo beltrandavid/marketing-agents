@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isNameVariant, normalizePersonName, personMatchKey } from "./people";
+import { isNameVariant, isSharedMailbox, normalizePersonName, personMatchKey } from "./people";
 import { isReachable, nextDeliverability, roleState, type RoleObservation } from "./status";
 
 const day = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 24 * 60 * 60 * 1000);
@@ -77,5 +77,31 @@ describe("msf WI-21-T04: names are compared for identity without guessing", () =
     expect(isNameVariant("Cher", "Cher")).toBe(false);
     expect(personMatchKey("Jonathan Ortiz")).toBe(personMatchKey("J. Ortiz"));
     expect(personMatchKey("Cher")).toBe("cher");
+  });
+
+  it("ignores honorifics and suffixes, and reads a name written last name first", () => {
+    expect(normalizePersonName("Dr. Ana Ruiz")).toBe("ana ruiz");
+    expect(normalizePersonName("Mr. John Smith Jr.")).toBe("john smith");
+    expect(normalizePersonName("John Smith, Jr.")).toBe("john smith");
+    expect(normalizePersonName("Ruiz, Ana")).toBe("ana ruiz");
+    expect(normalizePersonName("O’Brien, Seán")).toBe("sean obrien");
+    expect(normalizePersonName("Smith, John, PhD")).toBe("smith john");
+    expect(normalizePersonName("Straße Müller Jr.")).toBe("straße muller");
+    // A word is always kept, and a surname that only looks like a title or suffix is not dropped from the front.
+    expect(normalizePersonName("Dr.")).toBe("dr");
+    expect(normalizePersonName("Jr")).toBe("jr");
+    expect(normalizePersonName("Miss Li")).toBe("li");
+    expect(personMatchKey("Dr. Ana Ruiz")).toBe("a ruiz");
+    expect(personMatchKey("Dr. Alan Ruiz")).toBe("a ruiz");
+    // Two different first names are not variants of each other because both carry a title.
+    expect(isNameVariant("Dr. Ana Ruiz", "Dr. Alan Ruiz")).toBe(false);
+    expect(isNameVariant("Dr. Ana Ruiz", "A. Ruiz")).toBe(true);
+  });
+
+  it("tells a mailbox a team shares from one person's address", () => {
+    for (const shared of ["office@harborvenue.example", "info@x.example", "Sales@x.example", "internet-sales@dealer.example", "customer.service@x.example"]) {
+      expect(isSharedMailbox(shared)).toBe(true);
+    }
+    for (const personal of ["ana.ruiz@x.example", "sales.manager.jo@x.example", "j@x.example"]) expect(isSharedMailbox(personal)).toBe(false);
   });
 });

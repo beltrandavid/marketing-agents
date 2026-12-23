@@ -1272,9 +1272,23 @@
           "selector": null,
           "command": null,
           "latestEvidence": null
+        },
+        {
+          "id": "WI-21-T08",
+          "kind": "integration",
+          "requirements": [
+            "REQ-026"
+          ],
+          "path": "packages/db/src/migrations.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-21-T08"
+          },
+          "command": null,
+          "latestEvidence": null
         }
       ],
-      "passes": true,
+      "passes": false,
       "complete": false
     },
     {
@@ -1474,9 +1488,23 @@
           "selector": null,
           "command": null,
           "latestEvidence": null
+        },
+        {
+          "id": "WI-23-T07",
+          "kind": "integration",
+          "requirements": [
+            "REQ-028"
+          ],
+          "path": "packages/db/src/entity-types.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-23-T07"
+          },
+          "command": null,
+          "latestEvidence": null
         }
       ],
-      "passes": true,
+      "passes": false,
       "complete": false
     },
     {
@@ -1519,7 +1547,7 @@
           "requirements": [
             "REQ-015"
           ],
-          "path": "apps/worker/src/workflows/metered-run.test.ts",
+          "path": "packages/db/src/cost-stops.test.ts",
           "selector": {
             "runner": "vitest",
             "name": "msf WI-24-T02"
@@ -1567,10 +1595,24 @@
             "revision": "1a1c419c8d7b9195a991405a0029310ae1b5e33b",
             "date": "2026-12-23"
           }
+        },
+        {
+          "id": "WI-24-T05",
+          "kind": "integration",
+          "requirements": [
+            "REQ-015"
+          ],
+          "path": "apps/worker/src/workflows/metered-run.test.ts",
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-24-T05"
+          },
+          "command": null,
+          "latestEvidence": null
         }
       ],
-      "passes": true,
-      "complete": true
+      "passes": false,
+      "complete": false
     }
   ]
 }

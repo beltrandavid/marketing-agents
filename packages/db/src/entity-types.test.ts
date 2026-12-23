@@ -4,7 +4,7 @@ import type { DatabaseHandle } from "./client";
 import { AccessRefusedError, ValidationError } from "./errors";
 import { approveContract, saveContract } from "./repositories/contracts";
 import { recordRole } from "./repositories/employments";
-import { addOrganizationFields, createPerson, getOrganization, listProvenance, writeOrganization } from "./repositories/entities";
+import { addOrganizationFields, createPerson, getOrganization, listOpenReviewItems, listProvenance, resolveOrganizationReview, writeOrganization } from "./repositories/entities";
 import { getEntityType, previewEntitySchema } from "./repositories/entity-types";
 import { listEvents } from "./repositories/events";
 import { asOperator, externalSource, makeTenant, openTestDatabase } from "./testing";
@@ -68,6 +68,10 @@ async function pin(ctx: TenantContext, registry: EntityTypeRegistry, data: Recor
   await approveContract(handle.db, asOperator(ctx), saved.contractId, saved.version, { registry });
   return saved;
 }
+
+/** Fields an operator typed in by hand. */
+const typedIn = (values: Record<string, unknown>) =>
+  Object.entries(values).map(([field, value]) => ({ field, value, provenance: { origin: "operator" as const } }));
 
 const fieldErrors = async (attempt: Promise<unknown>) => {
   const error = await attempt.then(
@@ -164,6 +168,69 @@ describe("msf WI-23-T03: attribute writes are validated, sourced, and tenant-sco
   });
 });
 
+describe("msf WI-23-T07: a record moves to a more specific type only by an operator's decision", () => {
+  it("merges a less precise sighting, queues a more precise one, and moves the record when an operator merges it", async () => {
+    const ctx = await makeTenant(handle);
+    await pin(ctx, before, { entityType: "weddings.business", industryVersion: 1 });
+    await pin(ctx, before, { entityType: "weddings.venue", industryVersion: 1, requireFields: ["guestCapacity"] });
+    const url = "https://www.cliffhouse.example/";
+    const sighting = (entityType: string, values: Record<string, unknown>, page = url) =>
+      writeOrganization(handle.db, ctx, { entityType, fields: from(page, { name: "Cliff House", domain: "cliffhouse.example", ...values }) }, before);
+
+    const first = await sighting("weddings.business", { "attributes.priceTier": "premium" });
+    if (first.outcome !== "created") throw new Error("setup");
+    const id = first.organizationId;
+    // Seen later as a venue: the more specific type is not applied on a source's word alone.
+    const precise = await sighting("weddings.venue", { "attributes.guestCapacity": 220 }, "https://directory.example/cliff-house");
+    expect(precise).toMatchObject({ outcome: "review" });
+    expect(await getOrganization(handle.db, ctx, id)).toMatchObject({ entityType: "weddings.business", attributes: { priceTier: "premium" } });
+    // Nor on an agent's edit.
+    const edit = { entityType: "weddings.venue", fields: from(url, { "attributes.guestCapacity": 220 }) };
+    expect(await fieldErrors(addOrganizationFields(handle.db, ctx, id, edit, before))).toEqual([
+      { path: "entityType", message: "This record is already a weddings.business" },
+    ]);
+
+    // The operator merges the queued venue: the record becomes a venue and keeps what it had as a business.
+    const [item] = await listOpenReviewItems(handle.db, ctx);
+    expect(item).toMatchObject({ reason: "conflicting_entity_type", matchedIds: [id] });
+    await resolveOrganizationReview(handle.db, asOperator(ctx), item!.id, { action: "merge", organizationId: id }, before);
+    expect(await getOrganization(handle.db, ctx, id)).toMatchObject({ entityType: "weddings.venue", attributes: { priceTier: "premium", guestCapacity: 220 } });
+
+    // From then on both kinds of sighting are the same record, and it stays a venue.
+    expect(await sighting("weddings.venue", { "attributes.guestCapacity": 240 })).toEqual({ outcome: "merged", organizationId: id });
+    expect(await sighting("weddings.business", {})).toEqual({ outcome: "merged", organizationId: id });
+    expect(await listOpenReviewItems(handle.db, ctx)).toHaveLength(0);
+    expect(await getOrganization(handle.db, ctx, id)).toMatchObject({ entityType: "weddings.venue", attributes: { guestCapacity: 220 } });
+    // It cannot be moved back, or sideways to a type that does not inherit from its own.
+    expect(await fieldErrors(addOrganizationFields(handle.db, asOperator(ctx), id, { entityType: "automotive.retailer", fields: typedIn({ address: "1 Cliff Road" }) }, before))).toEqual([
+      { path: "entityType", message: "This record is already a weddings.venue" },
+    ]);
+  });
+
+  it("lets an operator move a record directly, and refuses the move while the record does not fit the new type", async () => {
+    const ctx = await makeTenant(handle);
+    await pin(ctx, before, { entityType: "weddings.business", industryVersion: 1 });
+    await pin(ctx, before, { entityType: "weddings.venue", industryVersion: 1, requireFields: ["guestCapacity"] });
+    const url = "https://www.orchardbarn.example/";
+    const written = await writeOrganization(handle.db, ctx, { entityType: "weddings.business", fields: from(url, { name: "Orchard Barn", domain: "orchardbarn.example" }) }, before);
+    if (written.outcome !== "created") throw new Error("setup");
+    const operator = asOperator(ctx);
+    // The venue type requires a capacity, which the business record does not have.
+    expect(await fieldErrors(addOrganizationFields(handle.db, operator, written.organizationId, { entityType: "weddings.venue", fields: typedIn({ "attributes.priceTier": "mid" }) }, before))).toEqual([
+      { path: "attributes.guestCapacity", message: "weddings.venue needs this field" },
+    ]);
+    expect((await getOrganization(handle.db, ctx, written.organizationId)).entityType).toBe("weddings.business");
+    const moved = await addOrganizationFields(
+      handle.db,
+      operator,
+      written.organizationId,
+      { entityType: "weddings.venue", fields: typedIn({ "attributes.guestCapacity": 150 }) },
+      before,
+    );
+    expect(moved).toMatchObject({ entityType: "weddings.venue", attributes: { guestCapacity: 150 } });
+  });
+});
+
 describe("msf WI-23-T04: an industry change waits for an explicit upgrade", () => {
   it("keeps validating against the pinned version until the operator previews and approves the new one", async () => {
     const ctx = await makeTenant(handle);
@@ -213,6 +280,8 @@ describe("msf WI-23-T04: an industry change waits for an explicit upgrade", () =
     const approve = (acknowledgedFailing?: number) =>
       approveContract(handle.db, asOperator(ctx), layer.contractId, 2, { acknowledgedFailing, registry: after });
     expect(await fieldErrors(approve())).toEqual([{ path: "acknowledgedFailing", message: expect.stringMatching(/^2 stored records would not fit/) }]);
+    // The count must be the one the preview shows now; a larger number made up by the caller is no acknowledgement.
+    expect(await fieldErrors(approve(2_000_000_000))).toEqual([{ path: "acknowledgedFailing", message: expect.stringMatching(/^2 stored records would not fit/) }]);
     expect(await fieldErrors(approve(1))).toHaveLength(1);
     expect((await getEntityType(handle.db, ctx, "weddings.venue", after))!.version).toBe(1);
 

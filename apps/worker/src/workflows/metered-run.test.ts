@@ -203,7 +203,7 @@ describe("msf WI-04-T03: failure handling", () => {
   });
 });
 
-describe("msf WI-24-T01: a call that costs more than its maximum stops the tool for every tenant", () => {
+describe("msf WI-24-T05: a worker run honors a tool stop and the shared failure count", () => {
   it("gives each call its maximum cost, and after an overrun starts no call to that tool in another tenant's run", async () => {
     const first = await makeTenant(handle);
     const second = await makeTenant(handle);
@@ -225,7 +225,7 @@ describe("msf WI-24-T01: a call that costs more than its maximum stops the tool 
   });
 });
 
-describe("msf WI-24-T02: consecutive failures are counted per run, across workflows", () => {
+describe("msf WI-24-T05: a worker run honors a tool stop and the shared failure count", () => {
   it("halts a shared run when three workflows each fail once", async () => {
     const ctx = await makeTenant(handle);
     const run = await startRun(handle.db, ctx, { kind: "test", agent: "test-agent", costCapUsd: 1, workflowId: "coordinator" });
@@ -289,6 +289,35 @@ describe("msf WI-21-T05: the expiry sweep stores unknown and writes events", () 
     expect(schedules.map((schedule) => [schedule.scheduleName, schedule.schedule, schedule.status])).toEqual([[ROLE_STATUS_SWEEP, "15 9 * * *", "ACTIVE"]]);
     // Removed again, so the schedule cannot fire over the other test files' tenants.
     await DBOS.deleteSchedule(ROLE_STATUS_SWEEP);
+  });
+
+  it("decides with the time it runs at, so a late run cannot bring back a role a newer run expired", async () => {
+    const ctx = await makeTenant(handle);
+    const organization = await writeOrganization(handle.db, ctx, {
+      fields: [{ field: "name", value: "Late Sweep Co", provenance: externalSource("https://latesweep.example/") }],
+    });
+    if (organization.outcome !== "created") throw new Error("setup");
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+    // Listed 100 days ago and stored 30 days ago, when that was still inside the 90-day window.
+    const person = await writePerson(
+      handle.db,
+      ctx,
+      {
+        fields: [{ field: "fullName", value: "Morgan Reyes", provenance: externalSource("https://latesweep.example/team", daysAgo(100)) }],
+        role: { organizationId: organization.organizationId, title: "Office Manager", source: externalSource("https://latesweep.example/team", daysAgo(100)) },
+      },
+      { now: daysAgo(30) },
+    );
+    if (person.outcome !== "created") throw new Error("setup");
+    expect((await getEmployment(handle.db, ctx, person.employmentId!)).status).toBe("active");
+
+    const scope = { tenantIds: [ctx.tenantId] };
+    await (await DBOS.startWorkflow(roleStatusSweep, { workflowID: `sweep-today-${ctx.tenantId}` })(new Date(), scope)).getResult();
+    expect((await getEmployment(handle.db, ctx, person.employmentId!)).status).toBe("unknown");
+    // The tick from 30 days ago runs only now, after an outage. Its own date would put the role back inside the window.
+    await (await DBOS.startWorkflow(roleStatusSweep, { workflowID: `sweep-late-${ctx.tenantId}` })(daysAgo(30), scope)).getResult();
+    expect((await getEmployment(handle.db, ctx, person.employmentId!)).status).toBe("unknown");
+    expect(await listEvents(handle.db, ctx, { type: "employment.status_changed", subjectId: person.employmentId! })).toHaveLength(2);
   });
 });
 

@@ -77,13 +77,15 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
 
     // The operator merges it; the candidate's source is kept, not discarded.
     const target = (await listOrganizations(handle.db, ctx))[0]!;
-    await resolveOrganizationReview(handle.db, ctx, item!.id, { action: "merge", organizationId: target.id });
+    await resolveOrganizationReview(handle.db, asOperator(ctx), item!.id, { action: "merge", organizationId: target.id });
     const provenance = await listProvenance(handle.db, ctx, "organization", target.id);
     expect(provenance.map((row) => row.sourceUrl)).toContain("https://reviews.example/harbor-venue");
     expect(await listOpenReviewItems(handle.db, ctx)).toHaveLength(0);
+    // The merge moves the version even though it added no identity key, so an edit based on the old one is stale.
+    expect((await listOrganizations(handle.db, ctx))[0]!.version).toBe(target.version + 1);
     // A second operator acting on the same item afterwards is refused rather than merging twice.
     await expect(
-      resolveOrganizationReview(handle.db, ctx, item!.id, { action: "merge", organizationId: target.id }),
+      resolveOrganizationReview(handle.db, asOperator(ctx), item!.id, { action: "merge", organizationId: target.id }),
     ).rejects.toBeInstanceOf(VersionConflictError);
   });
 
@@ -101,7 +103,7 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
     });
     expect(conflict.outcome).toBe("review");
     const [item] = await listOpenReviewItems(handle.db, tenant);
-    await expect(resolveOrganizationReview(handle.db, tenant, item!.id, { action: "create" })).rejects.toBeInstanceOf(ValidationError);
+    await expect(resolveOrganizationReview(handle.db, asOperator(tenant), item!.id, { action: "create" })).rejects.toBeInstanceOf(ValidationError);
   });
 
   it("refuses to merge a candidate whose key belongs to another organization", async () => {
@@ -117,7 +119,7 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
     if (a.outcome !== "created") throw new Error("setup");
     const [item] = await listOpenReviewItems(handle.db, tenant);
     await expect(
-      resolveOrganizationReview(handle.db, tenant, item!.id, { action: "merge", organizationId: a.organizationId }),
+      resolveOrganizationReview(handle.db, asOperator(tenant), item!.id, { action: "merge", organizationId: a.organizationId }),
     ).rejects.toBeInstanceOf(ValidationError);
   });
 

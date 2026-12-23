@@ -2,7 +2,7 @@ import { actorSchema, toFieldErrors, type Actor, actorLabel } from "@marketing-a
 import { asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Queryable } from "../client";
-import { ValidationError } from "../errors";
+import { OperatorRequiredError, ValidationError } from "../errors";
 import { tenants } from "../schema";
 import { requireOperatorActor, requireTenant, tenantContext, type TenantContext } from "../tenant-context";
 import { capUnits, DEFAULT_TENANT_MONTHLY_CAP_USD, fromUnits, lockTenantCosts } from "./costs";
@@ -34,6 +34,8 @@ export async function createTenant(db: Database, actor: Actor, input: NewTenant)
   const parsed = newTenantSchema.safeParse(input);
   if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error));
   const who = actorSchema.parse(actor);
+  // A new tenant comes with a spending cap, so creating one is a person's decision.
+  if (who.kind !== "operator") throw new OperatorRequiredError("create a tenant");
   return db.transaction(async (tx) => {
     const existing = await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.slug, parsed.data.slug));
     if (existing.length > 0) throw new ValidationError([{ path: "slug", message: "This slug is already in use" }]);
@@ -75,9 +77,13 @@ export async function findTenantBySlug(db: Queryable, slug: string): Promise<Ten
   return row;
 }
 
-/** Turn the tenant's kill switch on or off. An admin action, recorded as an event. */
+/**
+ * Turn the tenant's kill switch on or off, recorded as an event. Anything may engage it, since stopping is
+ * always safe. Releasing it lets agents spend again, so only an operator can (an admin, in the console).
+ */
 export async function setKillSwitch(db: Database, ctx: TenantContext, on: boolean): Promise<void> {
   requireTenant(ctx, "setKillSwitch");
+  if (!on) requireOperatorActor(ctx, "release the kill switch");
   await db.transaction(async (tx) => {
     // The same lock as reserveCost, so a reservation either sees the switch or commits before it.
     await lockTenantCosts(tx, ctx.tenantId);

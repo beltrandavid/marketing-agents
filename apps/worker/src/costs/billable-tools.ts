@@ -29,6 +29,8 @@ const registry = new Map<string, BillableTool>();
 export function registerBillableTool<Input, Output>(tool: BillableTool<Input, Output>): void {
   if (!/^[a-z][a-z0-9_.-]*$/.test(tool.name)) throw new Error(`Invalid tool name: ${tool.name}`);
   if (!(tool.maxUsd >= 0)) throw new Error(`Tool ${tool.name} needs a non-negative maximum cost`);
+  // A second registration would silently replace the maximum cost that calls reserve.
+  if (registry.has(tool.name)) throw new Error(`A billable tool named ${tool.name} is already registered`);
   registry.set(tool.name, tool as BillableTool);
 }
 

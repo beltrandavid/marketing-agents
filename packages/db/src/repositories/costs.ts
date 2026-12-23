@@ -421,7 +421,9 @@ export async function settleCost(
     .where(and(eq(costEntries.tenantId, ctx.tenantId), eq(costEntries.id, reservationId)));
   if (!reservation) return refuse(db, ctx, "cost_entry", reservationId, "settleCost");
   if (reservation.entryType !== "reservation") throw new VersionConflictError("Only a reservation can be settled");
-  const actual = chargeUnits(actualUsd);
+  // A sum of prices carries binary noise (3 * 0.1 is 0.30000000000000004), which must not read as an overrun and
+  // stop the tool for everyone. Twelve significant digits keep every real amount and drop the noise.
+  const actual = chargeUnits(Number(actualUsd.toPrecision(12)));
   const difference = actual - toUnits(reservation.amountUsd);
   const overrunOf = (adjustment: bigint) => (adjustment > 0n ? fromUnits(adjustment) : null);
   return db.transaction(async (tx) => {

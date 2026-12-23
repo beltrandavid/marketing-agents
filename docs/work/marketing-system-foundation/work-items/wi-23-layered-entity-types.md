@@ -53,6 +53,13 @@ tests:
 - id: WI-23-T06
   requirements: *id001
   kind: manual
+- id: WI-23-T07
+  requirements: *id001
+  kind: integration
+  path: ../../../../packages/db/src/entity-types.test.ts
+  selector:
+    runner: vitest
+    name: msf WI-23-T07
 evidence:
   - scenarios: [WI-23-T01, WI-23-T02, WI-23-T03, WI-23-T04, WI-23-T05]
     revision: "1a1c419c8d7b9195a991405a0029310ae1b5e33b"
@@ -121,7 +128,7 @@ Follow the design's entity types section. Resolution order is base, industry anc
 
 - **Preconditions/input:** A tenant pinned to `weddings.venue` version 1 with stored records, and version 2 making a new field required.
 - **Action:** Publish version 2 and a new version of its parent `weddings.business`, write a record, then preview and apply the upgrade.
-- **Expected result:** Writes still validate against version 1 and its pinned parent, also while a draft naming version 2 is saved; the preview lists records missing the new field; approving without the count the preview showed is refused; approving with it moves the pin and writes an event, after which new records need the field and the stored ones can still be filled in.
+- **Expected result:** Writes still validate against version 1 and its pinned parent, also while a draft naming version 2 is saved; the preview lists records missing the new field; approving with any count other than the one the preview shows is refused, a larger one included; approving with it moves the pin and writes an event, after which new records need the field and the stored ones can still be filled in.
 - **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-23-T04`.
 
 ### WI-23-T05: An upgrade that drops a targeted role is blocked
@@ -138,6 +145,13 @@ Follow the design's entity types section. Resolution order is base, industry anc
 - **Expected result:** Every control is reachable with visible focus and readable contrast. Mobile layout is excluded for the internal console.
 - **Implementation/location:** Manual check by the owner.
 
+### WI-23-T07: A record moves to a more specific type only by an operator's decision
+
+- **Preconditions/input:** A tenant with approved `weddings.business` and `weddings.venue` types, the venue type requiring a capacity, and an organization stored as a business.
+- **Action:** Write the same organization as a venue, edit it to a venue as an agent, merge the queued item as an operator, then write it again as a venue and as a business. Separately, move a business record that lacks the capacity, as an operator.
+- **Expected result:** The venue sighting is queued and the agent's edit refused, both leaving the type unchanged. The operator's merge makes the record a venue with its earlier attributes kept. Later sightings of either type merge and it stays a venue; it cannot move back or to an unrelated type. A record that does not fit the new type is not moved until the missing field is given.
+- **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-23-T07`.
+
 ## Delivery
 
 - **Implementation:** Implemented in the PG-08 pull request. Delivery group: PG-08.
@@ -147,3 +161,4 @@ Follow the design's entity types section. Resolution order is base, industry anc
 - **Documentation:** The platform and prospect-discovery feature entries describe what is implemented.
 - **Database changes:** Recorded on WI-21, which shares migration 0005.
 - **Remaining limitations:** Industry layers change only by pull request, and a published version is never edited or removed. The first layers' fields, role titles, and fit criteria were drafted from model knowledge of each industry and should be corrected by new versions once discovery shows what sources actually publish. The tenant-layer editor is the contract form: inherited fields are hidden or required with checkboxes, while added fields and value changes are edited as JSON. Fit criteria are resolved and stored but nothing scores with them until WI-07. An upgrade lists at most the first 100 records that do not fit. No expression indexes on attributes yet.
+- **From the PR 4 adversarial review:** fixed here: a child layer that repeats an inherited field no longer drops what the parent requires (L1), a required field named like an Object method is reported missing (L2), the acknowledged count must equal the current one (L3), and a record can move to a type that inherits from its own by an operator's decision (M7). Still open: the acknowledged count is still a number the browser sends, where a token issued by the preview would be stronger. Approval cannot be withdrawn, and going back to an older version means saving it again as a new one. The upgrade preview loads every record of the type, and approval does so while holding the tenant's exclusive type lock, which is fine at today's sizes only (L13). A queued organization of a more specific type is asked about again on each sighting until an operator answers.

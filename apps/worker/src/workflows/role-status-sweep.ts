@@ -26,9 +26,15 @@ async function roleStatusSweepWorkflow(scheduledDate: Date, scope?: RoleStatusSw
     scope?.tenantIds ??
     (await DBOS.runStep(async () => (await listTenants(workerDatabase().db)).map((tenant) => tenant.id), retried("list-tenants")));
   // DBOS stores workflow arguments as JSON, so a replayed run gets the date back as text.
-  const now = new Date(scheduledDate);
+  const scheduled = new Date(scheduledDate).getTime();
   for (const tenantId of tenantIds) {
-    await DBOS.runStep(() => sweepRoleStatus(workerDatabase().db, tenantContext(tenantId, sweepActor), now), retried(`sweep-${tenantId}`));
+    // A run that executes late (a backfill, or one recovered after an outage) decides with the time it runs at,
+    // read inside the step. Its scheduled date would give an older cutoff and could bring back a role that a
+    // later run had already expired.
+    await DBOS.runStep(
+      () => sweepRoleStatus(workerDatabase().db, tenantContext(tenantId, sweepActor), new Date(Math.max(scheduled, Date.now()))),
+      retried(`sweep-${tenantId}`),
+    );
   }
 }
 

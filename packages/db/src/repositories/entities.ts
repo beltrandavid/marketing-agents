@@ -22,8 +22,8 @@ import { refuseFutureTime } from "../clock";
 import { canonicalId } from "../ids";
 import { ValidationError, VersionConflictError } from "../errors";
 import { contactPoints, contracts, entityReviewItems, fieldProvenance, leads, organizations, people, type GeoPoint } from "../schema";
-import { createdBy, refuse, requireTenant, type TenantContext } from "../tenant-context";
-import { applyEntityType, getEntityType, remapRoles } from "./entity-types";
+import { createdBy, refuse, requireOperatorActor, requireTenant, type TenantContext } from "../tenant-context";
+import { applyEntityType, getEntityType, remapRoles, typeRelation } from "./entity-types";
 import { recordEvent } from "./events";
 import { fieldValue, insertProvenance, parseFields, reviveDates, type ProvenanceSubject } from "./provenance";
 
@@ -138,7 +138,13 @@ export async function writeOrganization(
         (identity.registryId && row.registryId && row.registryId !== identity.registryId) ||
         (identity.placeId && row.placeId && row.placeId !== identity.placeId),
     );
-    const otherType = byKey.some((row) => input.entityType && row.entityType && row.entityType !== input.entityType);
+    // A candidate seen under a type the stored one inherits from is the same record seen less precisely, and
+    // merges. Any other difference in type, a more specific one included, is for an operator to decide.
+    let otherType = false;
+    for (const row of byKey) {
+      if (!input.entityType || !row.entityType || row.entityType === input.entityType) continue;
+      if ((await typeRelation(tx, ctx, row.entityType, input.entityType, registry)) !== "more_general") otherType = true;
+    }
     if (byKey.length === 1 && conflicting.length === 0 && !otherType) {
       const target = byKey[0]!;
       const typed = await applyEntityType(tx, ctx, "organization", target, { entityType: input.entityType, fields, overwrite: false }, registry);
@@ -225,7 +231,7 @@ async function mapRolesOfNewType(
   entityType: string | null,
   registry: EntityTypeRegistry,
 ): Promise<void> {
-  if (before.entityType || !entityType) return;
+  if (!entityType || before.entityType === entityType) return;
   const type = await getEntityType(tx, ctx, entityType, registry);
   if (type) await remapRoles(tx, ctx, type, before.id);
 }
@@ -268,7 +274,9 @@ export async function addOrganizationFields(
       .select()
       .from(organizations)
       .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, id)));
-    const typed = await applyEntityType(tx, ctx, "organization", current!, { entityType: input.entityType, fields, overwrite: true }, registry);
+    // An operator may move a record to a type that inherits from its own; an agent's edit may not.
+    const specialize = ctx.actor.kind === "operator";
+    const typed = await applyEntityType(tx, ctx, "organization", current!, { entityType: input.entityType, fields, overwrite: true, specialize }, registry);
     const name = fieldValue(fields, "name");
     const conditions = [eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, id)];
     if (input.expectedVersion !== undefined) conditions.push(eq(organizations.version, input.expectedVersion));
@@ -316,6 +324,8 @@ export async function resolveOrganizationReview(
   registry: EntityTypeRegistry = entityTypeRegistry,
 ): Promise<ReviewItemRow> {
   requireTenant(ctx, "resolveOrganizationReview");
+  // Whether two records are one organization is for a person to decide, and a merge cannot be undone.
+  requireOperatorActor(ctx, "resolve a queued match");
   if (decision.action === "merge") decision = { ...decision, organizationId: canonicalId(decision.organizationId, "organizationId") };
   const [item] = await db
     .select()
@@ -378,15 +388,25 @@ async function fillOrganization(
     .from(organizations)
     .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, organizationId)));
   const place = organizationPlace(fields);
-  // The operator merged a candidate of another type: the stored type stands, and the candidate's
-  // attributes, which belong to the other type, are kept as provenance only.
-  const sameType = !entityType || !target!.entityType || entityType === target!.entityType;
-  const typed = sameType
-    ? await applyEntityType(tx, ctx, "organization", target!, { entityType, fields, overwrite: false }, registry)
-    : { entityType: target!.entityType, attributes: target!.attributes };
+  // The operator merged a candidate of another type. If its type inherits from the stored one (a venue, for a
+  // stored business), the record moves to it and must fit it. A more general type leaves the stored one in place.
+  // An unrelated type also leaves it, and the candidate's attributes, which belong to the other type, are kept
+  // as provenance only.
+  const relation = entityType && target!.entityType ? await typeRelation(tx, ctx, target!.entityType, entityType, registry) : "same";
+  const typed =
+    relation === "unrelated"
+      ? { entityType: target!.entityType, attributes: target!.attributes }
+      : await applyEntityType(tx, ctx, "organization", target!, { entityType, fields, overwrite: false, specialize: true }, registry);
   await tx
     .update(organizations)
-    .set({ address: target!.address ?? place.address ?? null, location: target!.location ?? place.location ?? null, ...typed })
+    // The version moves even when no identity key was added, so an edit based on the earlier values is refused.
+    .set({
+      address: target!.address ?? place.address ?? null,
+      location: target!.location ?? place.location ?? null,
+      ...typed,
+      updatedAt: sql`now()`,
+      version: sql`${organizations.version} + 1`,
+    })
     .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, organizationId)));
   await mapRolesOfNewType(tx, ctx, target!, typed.entityType, registry);
 }
@@ -629,6 +649,8 @@ export async function applyDeliverability(
 ): Promise<ContactPointRow> {
   const where = and(eq(contactPoints.tenantId, ctx.tenantId), eq(contactPoints.id, contactPointId));
   const [current] = await tx.select().from(contactPoints).where(where).for("update");
+  // An erased address keeps only its channel and value, so a late check or bounce records nothing on it.
+  if (current!.erasedAt) return current!;
   const before = { status: current!.deliverability, checkedAt: current!.deliverabilityCheckedAt };
   const next = nextDeliverability(before, check);
   if (next === before) return current!;

@@ -109,6 +109,9 @@ async function recordEventOnce(
   return true;
 }
 
+/** The most consecutive failures of one tool that any run may ask to tolerate. */
+export const MAX_BREAKER_THRESHOLD = 10;
+
 /** Step options for finishing a run: finishRun is idempotent, so database errors are retried. */
 const finishStep = (name: string) => ({ name, retriesAllowed: true, maxAttempts: 10, intervalSeconds: 2, backoffRate: 2 });
 
@@ -116,7 +119,8 @@ async function meteredRunWorkflow(
   input: MeteredRunInput,
 ): Promise<MeteredRunResult> {
   const ctx = tenantContext(input.tenantId, input.actor);
-  const threshold = input.breakerThreshold ?? 3;
+  // A caller may ask for a stricter breaker, never a looser one than the platform allows.
+  const threshold = Math.min(Math.max(1, Math.trunc(input.breakerThreshold ?? 3)), MAX_BREAKER_THRESHOLD);
   const workflowId = DBOS.workflowID!;
   let calls = 0;
   try {

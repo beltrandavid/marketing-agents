@@ -70,6 +70,14 @@ tests:
   requirements:
   - REQ-025
   kind: manual
+- id: WI-21-T08
+  requirements:
+  - REQ-026
+  kind: integration
+  path: ../../../../packages/db/src/migrations.test.ts
+  selector:
+    runner: vitest
+    name: msf WI-21-T08
 evidence:
   - scenarios: [WI-21-T01, WI-21-T02, WI-21-T03, WI-21-T04, WI-21-T05, WI-21-T06]
     revision: "1a1c419c8d7b9195a991405a0029310ae1b5e33b"
@@ -139,21 +147,22 @@ Follow the design's account map section and the Database Guide. The migration is
 
 - **Preconditions/input:** The same name and email seen at two rooftops from two sources, and a name variant with no shared contact point.
 - **Action:** Write both.
-- **Expected result:** One person with two Employment rows and both provenance entries; the name variant lands in person review; status change events are written. The same name with a different email at the same organization also goes to review.
+- **Expected result:** One person with two Employment rows and both provenance entries; the name variant lands in person review; status change events are written. The same name with a different email at the same organization also goes to review, and only an operator can resolve a review item.
+- **Also covered:** After a second person of the same name is created at another organization, each page's sighting merges into the person who works there, three crawls of one page leave one open item, a rejection is remembered, and the roster snapshot marks neither a recognized person nor one waiting in review as departed. One snapshot that lists a name twice under different titles queues the second entry; two people sharing a team mailbox are not merged; a name with and without an honorific is one person.
 - **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-21-T04`.
 
 ### WI-21-T05: The expiry sweep stores unknown and writes events
 
 - **Preconditions/input:** An active role last verified 89 days ago under a 90-day window, and no new observation.
 - **Action:** Advance the clock two days and run the sweep twice.
-- **Expected result:** The stored status is unknown and one `employment.status_changed` event exists; the second run changes nothing.
+- **Expected result:** The stored status is unknown and one `employment.status_changed` event exists; the second run changes nothing. In the worker, a tick that runs late decides with the time it runs at, so it does not bring back a role a newer run expired.
 - **Implementation/location:** Vitest against local Postgres with an injected clock. Selector name: `msf WI-21-T05`.
 
 ### WI-21-T06: Deleting a person keeps only the opt-out
 
 - **Preconditions/input:** A person with two roles, two contact points, provenance rows, a fit score, and one suppression.
 - **Action:** Process a deletion request.
-- **Expected result:** The person, roles, leads, provenance, queued reviews, and scores are gone; each contact point keeps only its channel and normalized value, permits no use, and has an opt-out; consent and suppression records keep their decisions with evidence blanked; a send to that address is still refused for every purpose; no event in the tenant holds the name or an address; writing the same address again stores nothing. Outside the erasure function the ledgers still reject every update and delete.
+- **Expected result:** The person, roles, leads, provenance, queued reviews, and scores are gone; each contact point keeps only its channel and normalized value, permits no use, and has an opt-out; consent and suppression records keep their decisions with evidence blanked; a send to that address is still refused for every purpose; no event in the tenant holds the name or an address; writing the same address again stores nothing, by email or by phone alone. Afterwards a consent grant on the address is refused, a later revocation or suppression is stored without its evidence, a late deliverability result changes nothing, and a second request reports that the person was already erased. An erasure that starts while another writer holds one of the addresses waits, then removes what that writer stored. Outside the erasure function the ledgers still reject every update and delete.
 - **Implementation/location:** Vitest against local Postgres. Selector name: `msf WI-21-T06`.
 
 ### WI-21-T07: The account map works by keyboard
@@ -163,6 +172,13 @@ Follow the design's account map section and the Database Guide. The migration is
 - **Expected result:** Every control is reachable with visible focus and readable contrast. Mobile layout is excluded, as the kickoff's accessibility constraint allows for the internal console.
 - **Implementation/location:** Manual check by the owner.
 
+### WI-21-T08: Migrations and erasure work for database roles that are not superusers
+
+- **Preconditions/input:** A fresh database owned by a role that is not a superuser, with PostGIS installed for it, and a second role that owns nothing and is granted table rights and `EXECUTE` on `erase_person`.
+- **Action:** Run every migration as the owner; erase a person as the owner and as the second role; try to change the ledgers by hand as the second role with the erasure marker set; run the name backfill of migration 0007 over rows with stale keys.
+- **Expected result:** The migrations apply. Both roles can erase through the function, the marker does not outlive the call, and the second role's hand-made changes are refused as append-only. The backfill gives every name the same keys as the application's own rules.
+- **Implementation/location:** Vitest against local Postgres, creating its own roles and database. Selector name: `msf WI-21-T08`.
+
 ## Delivery
 
 - **Implementation:** Implemented in the PG-08 pull request. Delivery group: PG-08.
@@ -170,5 +186,8 @@ Follow the design's account map section and the Database Guide. The migration is
 - **Acceptance verification:** Not run; `evidence` owns revision-specific results.
 - **Deployment/release:** Local development until the slice deploys to Vercel (console), Railway (worker), and Neon (Postgres).
 - **Documentation:** The platform and prospect-discovery feature entries describe what is implemented.
+- **Review changes to the migrations:** Migration 0006 was edited once before merge, because as first written it could not be applied by a role that is not a superuser (the hosted database gives none) and no later migration can repair one that does not apply. Everything else from review is in migration 0007: `erase_person` locks the person's contact points, roles, and leads first and clears deliverability; the `contact_points_erased` check requires that; `entity_review_items` gains a nullable `candidate_key` with an index; and `people.normalized_name` and `match_key` are computed again under the current name rules. One function replaced, one check swapped, one nullable column and index added, two updates over tables that are empty or small before first deployment; no rewrite, brief locks, fixed forward by a new migration. Ran locally only, including as a non-superuser owner (WI-21-T08). Not yet run on Neon: run all migrations against a Neon branch before the first deployment.
 - **Database changes:** Migration 0005 adds six tables and nullable or defaulted columns; constant defaults do not rewrite tables. It backfills `people.normalized_name` and `match_key`, sets a $100 cap on tenants that had none, and fills `cost_entries.tool` through a default it then drops, because that ledger rejects updates. New checks, foreign keys, and indexes scan tables that are empty or small before first deployment; locks are brief, with a 2 second lock timeout and a 30 second statement timeout. Migration 0006 creates functions and triggers only. Both are fixed forward by a new migration. Ran locally: applied from scratch by every test run, and applied on top of a database at migration 0004 holding a tenant without a cap, two people, a cost entry, and a contract. Not yet run on Neon.
 - **Remaining limitations:** Scheduled re-crawls of sources are not part of this item; the expiry sweep is. The account map shows the stored status, which the daily sweep keeps current, so a role can read as active for up to a day after its window passes. Name matching recognizes a shortened first name but not a nickname ("Bob" and "Robert"), and compares Latin-script names; such pairs are created as two people rather than queued. The console lists organizations and maps but has no screen yet for resolving queued people or organizations; the repository functions exist and WI-07 adds the review screens. Erasure covers one person in one tenant; removing a whole tenant's data is not built. The erasure exception is guarded by a marker that the table owner can set by hand until the apps stop connecting as the owner (see WI-04). Erasing is limited to admins in the console.
+- **Open decision for the owner:** an erased person is recognized again only by an address. A staff page that shows their name with a different email stores them again, because nothing about the person is kept. Keeping a small do-not-collect record (tenant, organization, and a keyed hash of the name) would close this at the cost of keeping something about a person who asked to be removed (adversarial review H2, choice 6).
+- **From the PR 4 adversarial review, still open:** any erased address refuses a later write, so a main line that was stored as a sales representative's own number blocks colleagues listed with that number and nothing else, and the organization's later write of that line gets the erased row back (L6). Copies outside the function's reach are not erased: a queued candidate who is the person but was never stored, `runs.partial_results`, and step outputs that DBOS checkpoints (L7). Two people of one name listed under the same title at one organization are merged. Erasure works on one person in one tenant, found from their row in an account map; there is no lookup by address or across tenants. Approving an entity type and recording a roster snapshot take their locks in opposite orders and could deadlock; Postgres aborts one and neither retries (L9, read and not reproduced). Organization review items are not yet keyed like person items, so an unresolved organization candidate is queued again on each sighting.

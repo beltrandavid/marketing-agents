@@ -1,14 +1,35 @@
-/** Person names for identity matching only. The name as found is always kept beside these. */
+/** Person names and addresses for identity matching only. The name as found is always kept beside these. */
 
-/** Lowercase, accent-free name without punctuation, with single spaces. */
-export function normalizePersonName(name: string): string {
-  return name
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
+// Titles before a name and letters after it say nothing about who someone is. Kept short on purpose: a word
+// that is also a common surname ("Do", "Ma") is not listed. Migration 0007 repeats both lists for its backfill.
+const HONORIFICS = "mr|mrs|ms|miss|mx|dr|prof|professor|sir|rev";
+const SUFFIXES = "jr|sr|ii|iii|iv|phd|md|esq|cpa|mba|dds";
+const LEADING_HONORIFICS = new RegExp(`^((${HONORIFICS}) )+(?=\\S)`);
+const TRAILING_SUFFIXES = new RegExp(`( (${SUFFIXES}))+$`);
+const ONLY_SUFFIXES = new RegExp(`^(${SUFFIXES})( (${SUFFIXES}))*$`);
+
+/** Lowercase letters and digits with single spaces: no accents, no punctuation. */
+function clean(text: string): string {
+  return text
     .replace(/['’.]/g, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+}
+
+/**
+ * The name two sightings of one person share: lowercase and accent-free, without punctuation, without a
+ * leading honorific ("Dr. Ana Ruiz") or a trailing suffix ("John Smith Jr."), and with "Ruiz, Ana" turned
+ * around. At least one word is always kept.
+ */
+export function normalizePersonName(name: string): string {
+  const base = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  // "Last, First", but not "First Last, Jr."
+  const listed = /^([^,]+),([^,]+)$/.exec(base);
+  const ordered = listed && !ONLY_SUFFIXES.test(clean(listed[2]!)) ? `${listed[2]} ${listed[1]}` : base;
+  return clean(ordered).replace(LEADING_HONORIFICS, "").replace(TRAILING_SUFFIXES, "");
 }
 
 /**
@@ -30,4 +51,17 @@ export function isNameVariant(a: string, b: string): boolean {
   const right = normalizePersonName(b).split(" ");
   if (left.length < 2 || right.length < 2 || left.at(-1) !== right.at(-1)) return false;
   return left[0]!.startsWith(right[0]!) || right[0]!.startsWith(left[0]!);
+}
+
+// Mailboxes that a team reads. Like a main phone line, one of these on two records does not make them one person.
+const SHARED_MAILBOXES = new Set([
+  "accounting", "accounts", "admin", "billing", "bookings", "careers", "contact", "contactus", "customerservice", "enquiries", "events",
+  "frontdesk", "hello", "help", "hr", "info", "inquiries", "internet", "internetsales", "jobs", "mail", "marketing", "office", "orders",
+  "parts", "reception", "reservations", "sales", "service", "support", "team", "webmaster",
+]);
+
+/** Whether a normalized email address is a mailbox shared by a team ("office@", "sales@") and not one person's. */
+export function isSharedMailbox(email: string): boolean {
+  const local = email.slice(0, email.lastIndexOf("@")).toLowerCase();
+  return SHARED_MAILBOXES.has(local.replace(/[^a-z]/g, ""));
 }

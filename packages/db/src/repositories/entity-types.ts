@@ -266,7 +266,7 @@ export async function previewEntitySchema(
 /**
  * The approval rules for an `entity_schema`, run inside the approval's transaction. A removed role that
  * an audience targets always blocks. Records that would not fit must have been shown to the operator:
- * `acknowledgedFailing` is the number they saw, and a larger number now sends them back to the preview.
+ * `acknowledgedFailing` is the number they saw, and any other number now sends them back to the preview.
  */
 export async function assertEntitySchemaApprovable(
   tx: Transaction,
@@ -285,7 +285,9 @@ export async function assertEntitySchemaApprovable(
       })),
     );
   }
-  if (preview.failing.total > acknowledgedFailing) {
+  // The count comes from the operator's screen, so it must be the count as it is now: a different number means
+  // they approved a preview they did not see.
+  if (preview.failing.total !== acknowledgedFailing) {
     throw new ValidationError([
       { path: "acknowledgedFailing", message: `${preview.failing.total} stored records would not fit this version; review them in the preview first` },
     ]);
@@ -323,6 +325,24 @@ export async function remapRoles(tx: Transaction, ctx: TenantContext, type: Reso
 
 const PREFIX = "attributes.";
 
+/**
+ * How another entity type stands to the one a record has, by the layers the tenant's active versions resolve to:
+ * `more_specific` inherits from the stored type, `more_general` is one the stored type inherits from.
+ */
+export async function typeRelation(
+  db: Queryable,
+  ctx: TenantContext,
+  storedKey: string,
+  otherKey: string,
+  registry: EntityTypeRegistry = entityTypeRegistry,
+): Promise<"same" | "more_specific" | "more_general" | "unrelated"> {
+  if (storedKey === otherKey) return "same";
+  const inherits = (type: ResolvedEntityType | null, ancestor: string) => Boolean(type?.lineage.some((pin) => pin.slice(0, pin.lastIndexOf("@")) === ancestor));
+  if (inherits(await getEntityType(db, ctx, otherKey, registry), storedKey)) return "more_specific";
+  if (inherits(await getEntityType(db, ctx, storedKey, registry), otherKey)) return "more_general";
+  return "unrelated";
+}
+
 export interface TypedState {
   entityType: string | null;
   attributes: Record<string, unknown>;
@@ -333,25 +353,38 @@ export interface TypedState {
  * `attributes.<key>`. A record that gets its type now must have every required field; one that already
  * has it is checked only on what is written, so records older than a new requirement stay editable.
  * With `overwrite` false (a merge) values already stored win, as they do for base fields.
+ *
+ * A record keeps its type, with two exceptions that follow the layers. A write under a type the stored one
+ * inherits from (a business, for a stored venue) is the same record seen less precisely: the stored type stands.
+ * A write under a type that inherits from the stored one (a venue, for a stored business) moves the record to
+ * it only with `specialize`, which an operator's decision sets, because it cannot be moved back; every stored
+ * attribute is then checked against the new type as if the record were new.
  */
 export async function applyEntityType(
   tx: Transaction,
   ctx: TenantContext,
   entity: EntityKind,
   current: TypedState,
-  input: { entityType?: string | undefined; fields: SourcedField[]; overwrite: boolean },
+  input: { entityType?: string | undefined; fields: SourcedField[]; overwrite: boolean; specialize?: boolean },
   registry: EntityTypeRegistry,
 ): Promise<TypedState> {
   const written = input.fields.filter((field) => field.field.startsWith(PREFIX));
-  const key = current.entityType ?? input.entityType;
+  let key = current.entityType ?? input.entityType;
   if (!key) {
     if (written.length === 0) return current;
     throw new ValidationError([{ path: "entityType", message: `${written[0]!.field} needs an entity type` }]);
   }
+  let moved = false;
   if (input.entityType && input.entityType !== key) {
-    throw new ValidationError([{ path: "entityType", message: `This record is already a ${key}` }]);
+    const relation = await typeRelation(tx, ctx, key, input.entityType, registry);
+    if (relation === "more_specific" && input.specialize) {
+      key = input.entityType;
+      moved = true;
+    } else if (relation !== "more_general") {
+      throw new ValidationError([{ path: "entityType", message: `This record is already a ${key}` }]);
+    }
   }
-  if (current.entityType && written.length === 0) return current;
+  if (current.entityType && written.length === 0 && !moved) return current;
   await lockEntityTypes(tx, ctx.tenantId, "shared");
   const type = await getEntityType(tx, ctx, key, registry);
   if (!type) throw new ValidationError([{ path: "entityType", message: `This tenant has no approved entity type for ${key}` }]);
@@ -365,9 +398,11 @@ export async function applyEntityType(
     }
   }
   const attributes = input.overwrite ? { ...current.attributes, ...values } : { ...values, ...current.attributes };
-  if (!current.entityType) {
+  if (!current.entityType || moved) {
     const reported = new Set(errors.map((error) => error.path));
-    errors.push(...missingAttributes(type, attributes).filter((error) => !reported.has(error.path)));
+    // A record moved to a more specific type must fit it whole, what was stored before included.
+    const fit = moved ? attributeErrors(type, attributes) : missingAttributes(type, attributes);
+    errors.push(...fit.filter((error) => !reported.has(error.path)));
   }
   if (errors.length > 0) throw new ValidationError(errors);
   return { entityType: key, attributes };

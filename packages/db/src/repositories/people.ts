@@ -1,16 +1,18 @@
 import {
   entityTypeRegistry,
   isNameVariant,
+  isSharedMailbox,
   normalizePersonName,
   personMatchKey,
+  roleKey,
   type EntityTypeRegistry,
   type SourcedField,
 } from "@marketing-agents/core";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { Database, Transaction } from "../client";
 import { ValidationError, VersionConflictError } from "../errors";
 import { canonicalId } from "../ids";
-import { contactPoints, employments, entityReviewItems, people } from "../schema";
+import { contactPoints, employmentObservations, employments, entityReviewItems, events, people } from "../schema";
 import { createdBy, refuse, requireOperatorActor, requireTenant, type TenantContext } from "../tenant-context";
 import { insertRole, lockPeople, parseSource, type ObservationSource } from "./employments";
 import {
@@ -43,7 +45,13 @@ export interface WritePersonInput {
 
 export type PersonWriteResult =
   | { outcome: "created" | "merged"; personId: string; employmentId: string | null }
+  /**
+   * Waiting for an operator. `matchedIds` are the stored people the candidate may be: pass them to
+   * `recordRosterSnapshot` as `unresolved`, so a person who may still be on the page is not marked departed.
+   */
   | { outcome: "review"; reviewItemId: string; matchedIds: string[] }
+  /** An operator already rejected this same candidate, so nothing was stored or queued again. */
+  | { outcome: "rejected"; reviewItemId: string }
   /** One of the addresses belongs to someone who asked to be erased, so nothing was stored. */
   | { outcome: "erased" };
 
@@ -78,18 +86,45 @@ function parseCandidate(ctx: TenantContext, input: WritePersonInput, now: Date):
 type Match = { action: "create" } | { action: "erased" } | { action: "merge"; personId: string } | { action: "review"; reason: string; matchedIds: string[] };
 
 /**
- * Who a candidate is. The same email or social profile under a matching name is the same person. So is the
- * same name at the same organization, unless their addresses differ. Everything else that looks close is for a
- * person to decide. A shared phone or postal address proves nothing on its own, since colleagues share those.
+ * An address only one person reads. A phone, a postal address, or a mailbox a team shares ("office@") proves
+ * nothing on its own, since colleagues share those.
+ */
+const personal = (point: { channel: string; normalizedValue: string }) =>
+  point.channel === "social" || (point.channel === "email" && !isSharedMailbox(point.normalizedValue));
+
+/**
+ * What makes a later sighting the same candidate as an earlier one: the name, the organization and title it was
+ * listed under, and its own addresses. An open review item with this key is reused, and an operator's decision
+ * on one is applied to the next sighting, so the same question is asked once.
+ */
+function candidateKey(candidate: Candidate): string {
+  const own = candidate.points.filter(personal).map((point) => `${point.channel}:${point.normalizedValue}`);
+  return [
+    normalizePersonName(candidate.fullName),
+    candidate.role?.organizationId ?? "",
+    candidate.role ? roleKey(candidate.role.title) : "",
+    ...[...new Set(own)].sort(),
+  ].join("|");
+}
+
+/**
+ * Who a candidate is. The same email or social profile under a matching name is the same person. So is the one
+ * person of that name with a role at the same organization, unless their own addresses differ or the same page
+ * lists the name twice. Everything else that looks close is for a person to decide.
  */
 async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candidate): Promise<Match> {
   const name = normalizePersonName(candidate.fullName);
   const sameName = (other: string) => normalizePersonName(other) === name;
-  const personal = (channel: string) => channel === "email" || channel === "social";
 
   if (candidate.points.length > 0) {
     const held = await tx
-      .select({ channel: contactPoints.channel, erasedAt: contactPoints.erasedAt, personId: people.id, fullName: people.fullName })
+      .select({
+        channel: contactPoints.channel,
+        normalizedValue: contactPoints.normalizedValue,
+        erasedAt: contactPoints.erasedAt,
+        personId: people.id,
+        fullName: people.fullName,
+      })
       .from(contactPoints)
       .leftJoin(people, and(eq(people.tenantId, contactPoints.tenantId), eq(people.id, contactPoints.personId)))
       .where(
@@ -98,13 +133,16 @@ async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candi
           or(...candidate.points.map((point) => and(eq(contactPoints.channel, point.channel), eq(contactPoints.normalizedValue, point.normalizedValue)))),
         ),
       );
-    if (held.some((row) => row.erasedAt && personal(row.channel))) return { action: "erased" };
+    // Any erased address refuses the write, a phone or postal one too. The name was not kept, so there is no
+    // telling whether this candidate is the person who asked to be deleted.
+    if (held.some((row) => row.erasedAt)) return { action: "erased" };
     const holders = new Map<string, { matches: boolean; personal: boolean }>();
     for (const row of held) {
       if (!row.personId) continue;
-      const matches = sameName(row.fullName!) || (personal(row.channel) && isNameVariant(row.fullName!, candidate.fullName));
+      const own = personal(row);
+      const matches = sameName(row.fullName!) || (own && isNameVariant(row.fullName!, candidate.fullName));
       const before = holders.get(row.personId);
-      holders.set(row.personId, { matches: matches || (before?.matches ?? false), personal: personal(row.channel) || (before?.personal ?? false) });
+      holders.set(row.personId, { matches: matches || (before?.matches ?? false), personal: own || (before?.personal ?? false) });
     }
     const relevant = [...holders].filter(([, holder]) => holder.personal || holder.matches);
     if (relevant.length === 1 && relevant[0]![1].matches) return { action: "merge", personId: relevant[0]![0] };
@@ -119,30 +157,55 @@ async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candi
   ).filter((row) => sameName(row.fullName) || isNameVariant(row.fullName, candidate.fullName));
   if (close.length === 0) return { action: "create" };
   const same = close.filter((row) => sameName(row.fullName));
-  if (close.length === 1 && same.length === 1 && candidate.role) {
-    const personId = same[0]!.id;
-    const [colleague] = await tx
-      .select({ id: employments.id })
+  let reason = same.length > 0 ? "same_name_only" : "name_variant";
+  if (candidate.role && same.length > 0) {
+    // Others of the same name elsewhere in the tenant do not matter: the one who works here is the one listed here.
+    const roles = await tx
+      .select({ id: employments.id, personId: employments.personId, titleKey: employments.titleKey })
       .from(employments)
       .where(
-        and(eq(employments.tenantId, ctx.tenantId), eq(employments.personId, personId), eq(employments.organizationId, candidate.role.organizationId)),
-      )
-      .limit(1);
-    if (colleague) {
+        and(
+          eq(employments.tenantId, ctx.tenantId),
+          eq(employments.organizationId, candidate.role.organizationId),
+          inArray(employments.personId, same.map((row) => row.id)),
+        ),
+      );
+    const titleKey = roleKey(candidate.role.title);
+    const here = [...new Set(roles.map((role) => role.personId))];
+    // Two people of one name at one organization are told apart by the title they are listed under.
+    const titled = [...new Set(roles.filter((role) => role.titleKey === titleKey).map((role) => role.personId))];
+    const personId = here.length === 1 ? here[0]! : titled.length === 1 ? titled[0]! : undefined;
+    if (personId) {
       const emails = await tx
-        .select({ id: contactPoints.id })
+        .select({ channel: contactPoints.channel, normalizedValue: contactPoints.normalizedValue })
         .from(contactPoints)
-        .where(and(eq(contactPoints.tenantId, ctx.tenantId), eq(contactPoints.personId, personId), eq(contactPoints.channel, "email")))
-        .limit(1);
-      const otherEmail = emails.length > 0 && candidate.points.some((point) => point.channel === "email");
-      if (!otherEmail) return { action: "merge", personId };
+        .where(and(eq(contactPoints.tenantId, ctx.tenantId), eq(contactPoints.personId, personId), eq(contactPoints.channel, "email")));
+      const otherEmail = emails.some(personal) && candidate.points.some((point) => point.channel === "email" && personal(point));
+      // The same snapshot of the same page already listed this name under another title: two entries, so
+      // possibly two people (or one person listed twice), which the page alone cannot settle.
+      const source = candidate.role.source;
+      const others = roles.filter((role) => role.personId === personId && role.titleKey !== titleKey).map((role) => role.id);
+      const [twice] =
+        others.length === 0 || roles.some((role) => role.personId === personId && role.titleKey === titleKey)
+          ? []
+          : await tx
+              .select({ id: employmentObservations.id })
+              .from(employmentObservations)
+              .where(
+                and(
+                  eq(employmentObservations.tenantId, ctx.tenantId),
+                  inArray(employmentObservations.employmentId, others),
+                  eq(employmentObservations.kind, "listed"),
+                  eq(employmentObservations.sourceUrl, source.sourceUrl),
+                  eq(employmentObservations.snapshotHash, source.snapshotHash),
+                ),
+              )
+              .limit(1);
+      if (!otherEmail && !twice) return { action: "merge", personId };
+      if (twice) reason = "same_name_same_page";
     }
   }
-  return {
-    action: "review",
-    reason: same.length > 0 ? "same_name_only" : "name_variant",
-    matchedIds: close.map((row) => row.id),
-  };
+  return { action: "review", reason, matchedIds: close.map((row) => row.id) };
 }
 
 /** Store a candidate on a person, new or existing, with every source kept. */
@@ -202,6 +265,26 @@ export async function writePerson(
       return { outcome: "erased" };
     }
     if (match.action === "review") {
+      // The same candidate seen before: wait on the open item, or apply what an operator decided about it.
+      const key = candidateKey(candidate);
+      const [earlier] = await tx
+        .select()
+        .from(entityReviewItems)
+        .where(and(eq(entityReviewItems.tenantId, ctx.tenantId), eq(entityReviewItems.entityType, "person"), eq(entityReviewItems.candidateKey, key)))
+        .orderBy(desc(entityReviewItems.createdAt), desc(entityReviewItems.id))
+        .limit(1);
+      if (earlier?.status === "open") return { outcome: "review", reviewItemId: earlier.id, matchedIds: earlier.matchedIds };
+      if (earlier?.status === "rejected") return { outcome: "rejected", reviewItemId: earlier.id };
+      if (earlier?.resolvedEntityId) {
+        const [decided] = await tx
+          .select({ id: people.id })
+          .from(people)
+          .where(and(eq(people.tenantId, ctx.tenantId), eq(people.id, earlier.resolvedEntityId)));
+        if (decided) {
+          const stored = await storePerson(tx, ctx, candidate, decided.id, now, options.registry ?? entityTypeRegistry);
+          return { outcome: "merged", ...stored };
+        }
+      }
       const [item] = await tx
         .insert(entityReviewItems)
         .values({
@@ -209,6 +292,7 @@ export async function writePerson(
           entityType: "person",
           reason: match.reason,
           candidate: input,
+          candidateKey: key,
           matchedIds: match.matchedIds,
           createdBy: createdBy(ctx),
         })
@@ -235,6 +319,8 @@ export async function resolvePersonReview(
   options: { now?: Date; registry?: EntityTypeRegistry } = {},
 ): Promise<ReviewItemRow> {
   requireTenant(ctx, "resolvePersonReview");
+  // Whether two records are one person is for a person to decide, and a merge cannot be undone.
+  requireOperatorActor(ctx, "resolve a queued match");
   itemId = canonicalId(itemId, "itemId");
   const now = options.now ?? new Date();
   const where = and(eq(entityReviewItems.tenantId, ctx.tenantId), eq(entityReviewItems.id, itemId));
@@ -304,7 +390,17 @@ export async function erasePerson(db: Database, ctx: TenantContext, personId: st
   requireTenant(ctx, "erasePerson");
   requireOperatorActor(ctx, "erase a person");
   personId = canonicalId(personId, "personId");
-  await getPerson(db, ctx, personId);
+  const [existing] = await db.select({ id: people.id }).from(people).where(and(eq(people.tenantId, ctx.tenantId), eq(people.id, personId)));
+  if (!existing) {
+    // Asked twice: the first erasure left its event, so this is not a refusal. Anyone else's id still is.
+    const [deleted] = await db
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.tenantId, ctx.tenantId), eq(events.type, "person.deleted"), eq(events.subjectType, "person"), eq(events.subjectId, personId)))
+      .limit(1);
+    if (deleted) throw new VersionConflictError(`Person ${personId} was already erased`);
+    await getPerson(db, ctx, personId);
+  }
   return db.transaction(async (tx) => {
     await lockPeople(tx, ctx.tenantId);
     const result = await tx.execute<{ erased: ErasureResult | null }>(

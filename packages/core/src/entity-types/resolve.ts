@@ -157,7 +157,14 @@ function addFields(
         { path: at, message: `${field.key} is a ${inherited.type} field in ${inherited.definedBy}; a layer cannot change its type to ${field.type}` },
       ]);
     }
-    into.set(field.key, { ...field, definedBy: inherited?.definedBy ?? definedBy });
+    // A layer that repeats an inherited field may relabel it or require more, never less: what an ancestor
+    // requires stays required.
+    into.set(field.key, {
+      ...field,
+      required: field.required || (inherited?.required ?? false),
+      evidenceRequired: field.evidenceRequired || (inherited?.evidenceRequired ?? false),
+      definedBy: inherited?.definedBy ?? definedBy,
+    });
   }
 }
 
@@ -270,7 +277,8 @@ export function checkAttributes(
 /** Required fields that an attributes object does not have. */
 export function missingAttributes(type: ResolvedEntityType, attributes: Record<string, unknown>): FieldError[] {
   return type.fields
-    .filter((field) => field.required && attributes[field.key] === undefined)
+    // Own properties only, so a field named like something every object inherits (`toString`) still counts as missing.
+    .filter((field) => field.required && (!Object.hasOwn(attributes, field.key) || attributes[field.key] === undefined))
     .map((field) => ({ path: `attributes.${field.key}`, message: `${type.key} needs this field` }));
 }
 

@@ -2,8 +2,8 @@ import { toFieldErrors } from "@marketing-agents/core";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Queryable } from "../client";
-import { ValidationError } from "../errors";
-import { scores } from "../schema";
+import { ValidationError, VersionConflictError } from "../errors";
+import { leads, people, scores } from "../schema";
 import { createdBy, requireTenant, type TenantContext } from "../tenant-context";
 import { getLead, getOrganization, getPerson } from "./entities";
 import { recordEvent } from "./events";
@@ -33,6 +33,13 @@ export async function recordScore(db: Database, ctx: TenantContext, input: z.inp
   const find = { organization: getOrganization, person: getPerson, lead: getLead }[entityType];
   await find(db, ctx, entityId);
   return db.transaction(async (tx) => {
+    // A person or lead can be erased, which also deletes their scores. The row is read again under a lock that
+    // erasure waits for, so a score is either in before the erasure removes it or is not written at all.
+    if (entityType !== "organization") {
+      const table = entityType === "person" ? people : leads;
+      const [held] = await tx.select({ id: table.id }).from(table).where(and(eq(table.tenantId, ctx.tenantId), eq(table.id, entityId))).for("share");
+      if (!held) throw new VersionConflictError(`That ${entityType} was removed`);
+    }
     const [row] = await tx
       .insert(scores)
       .values({

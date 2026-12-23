@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { audienceSpecSchema } from "../contracts/schemas";
 import { entitySchemaSchema, industryLayerSchema } from "./layer";
 import { entityTypeRegistry, industryLayers } from "./registry";
-import { attributesSchema, checkAttributes, EntityTypeRegistry, LayerError, missingRoles, normalizeTitle, resolveTenantType } from "./resolve";
+import { attributesSchema, checkAttributes, EntityTypeRegistry, LayerError, missingAttributes, missingRoles, normalizeTitle, resolveTenantType } from "./resolve";
 
 const business = {
   key: "weddings.business",
@@ -61,6 +61,40 @@ describe("msf WI-23-T01: layers resolve in order with tenant changes applied", (
     addFields: [{ key: "allowsOutsidePhotographers", type: "boolean", label: "Allows outside photographers", required: true }],
     hideFields: ["serviceArea"],
     valueChanges: [{ field: "priceTier", remove: ["budget", "mid"] }],
+  });
+
+  it("keeps what an ancestor requires of a field when a child layer repeats the field", () => {
+    const parent = industryLayerSchema.parse({
+      key: "trades.business",
+      version: 1,
+      entity: "organization",
+      label: "Trade business",
+      fields: [{ key: "licenseNumber", type: "text", label: "License number", required: true, evidenceRequired: true }],
+    });
+    const child = industryLayerSchema.parse({
+      key: "trades.electrician",
+      version: 1,
+      parent: "trades.business@1",
+      entity: "organization",
+      label: "Electrician",
+      fields: [{ key: "licenseNumber", type: "text", label: "Electrical license number" }],
+    });
+    const field = new EntityTypeRegistry([parent, child]).resolve("trades.electrician", 1).fields.find((candidate) => candidate.key === "licenseNumber");
+    expect(field).toMatchObject({ label: "Electrical license number", required: true, evidenceRequired: true, definedBy: "trades.business@1" });
+  });
+
+  it("counts a required field as missing even when every object inherits something of that name", () => {
+    const type = resolveTenantType(
+      registry,
+      entitySchemaSchema.parse({
+        name: "Venues",
+        entityType: "weddings.venue",
+        industryVersion: 1,
+        addFields: [{ key: "toString", type: "text", label: "Display form", required: true }],
+      }),
+    );
+    expect(missingAttributes(type, {})).toEqual([{ path: "attributes.toString", message: "weddings.venue needs this field" }]);
+    expect(missingAttributes(type, { toString: "Harbor Venue" })).toEqual([]);
   });
 
   it("puts ancestor fields first, then the type's own, then the tenant's, with hidden and narrowed fields applied", () => {
