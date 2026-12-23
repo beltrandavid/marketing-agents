@@ -43,7 +43,7 @@ Creative Studio and Compliance Reviewer agents. Owner unassigned.
 
 ## What
 
-Delivers REQ-013: copy drafts from findings, approved claims, and Brand Voice with lineage; reviewer verdicts of pass, fix, or escalate.
+Delivers REQ-013: copy drafts from findings, approved claims, and Brand Voice with lineage; reviewer verdicts of pass, fix, or escalate. For contacts from discovery, first-touch copy must include the privacy-notice link, and the reviewer fails copy without it.
 
 ## When
 

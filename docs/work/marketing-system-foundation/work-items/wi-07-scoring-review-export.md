@@ -62,7 +62,7 @@ Planned: `apps/worker/src/scoring/`, `apps/web/app/(console)/discovery/`.
 
 ## How
 
-Rubrics come from the AudienceSpec. Score and confidence are separate numbers.
+Rubrics come from the AudienceSpec. Score and confidence are separate numbers. The fit score is also written to the Score table from WI-21.
 
 ## Testing
 
