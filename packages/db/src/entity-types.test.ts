@@ -239,6 +239,23 @@ describe("msf WI-23-T07: a record moves to a more specific type only by an opera
     expect(await addOrganizationFields(handle.db, ctx, id, { fields: from(url, { name: "The Glass House" }) }, before)).toMatchObject({ name: "The Glass House", entityType: "weddings.venue" });
   });
 
+  it("refuses a sighting under a more general type the tenant has not approved, also when it matches a stored record", async () => {
+    const ctx = await makeTenant(handle);
+    await pin(ctx, before, { entityType: "weddings.venue", industryVersion: 1 });
+    const url = "https://www.orchardbarn.example/";
+    const created = await writeOrganization(handle.db, ctx, { entityType: "weddings.venue", fields: from(url, { name: "Orchard Barn", domain: "orchardbarn.example", "attributes.guestCapacity": 120 }) }, before);
+    if (created.outcome !== "created") throw new Error("setup");
+    const refused = [{ path: "entityType", message: "This tenant has no approved entity type for weddings.business" }];
+    const sighting = (values: Record<string, unknown>) =>
+      writeOrganization(handle.db, ctx, { entityType: "weddings.business", fields: from("https://directory.example/orchard-barn", { name: "Orchard Barn", domain: "orchardbarn.example", ...values }) }, before);
+    // With a value the venue has no field for, with one it has, and with none: refused each time, nothing stored.
+    expect(await fieldErrors(sighting({ "attributes.territory": "North coast" }))).toEqual(refused);
+    expect(await fieldErrors(sighting({ "attributes.priceTier": "luxury" }))).toEqual(refused);
+    expect(await fieldErrors(sighting({}))).toEqual(refused);
+    expect(await getOrganization(handle.db, ctx, created.organizationId)).toMatchObject({ entityType: "weddings.venue", attributes: { guestCapacity: 120 }, version: 1 });
+    expect((await listProvenance(handle.db, ctx, "organization", created.organizationId)).filter((row) => row.sourceUrl?.startsWith("https://directory.example/"))).toHaveLength(0);
+  });
+
   it("refuses to merge a queued candidate whose type the tenant has not approved", async () => {
     const ctx = await makeTenant(handle);
     await pin(ctx, before, { entityType: "weddings.business", industryVersion: 1 });

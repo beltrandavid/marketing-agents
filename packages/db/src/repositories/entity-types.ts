@@ -391,23 +391,26 @@ export async function applyEntityType(
       lessPrecise = true;
     }
   }
-  if (current.entityType && written.length === 0 && !moved) return unchanged;
+  if (current.entityType && written.length === 0 && !moved && !lessPrecise) return unchanged;
   await lockEntityTypes(tx, ctx.tenantId, "shared");
   const type = await getEntityType(tx, ctx, key, registry);
   if (!type) throw new ValidationError([{ path: "entityType", message: `This tenant has no approved entity type for ${key}` }]);
   if (type.entity !== entity) throw new ValidationError([{ path: "entityType", message: `${key} describes a ${type.entity}, not a ${entity}` }]);
 
-  if (lessPrecise && !input.overwrite) {
-    // A sighting under the more general type was written for that type's fields. A value that type refuses is
-    // still an error; a value the stored, more specific type has no place for is not applied, and stays as
-    // provenance. A direct edit (`overwrite`) is checked against the stored type whole, as before.
+  if (lessPrecise) {
+    // The write names the more general type, and a tenant that has not approved that type cannot write under
+    // it, whether or not the write matches a stored record.
     const general = await getEntityType(tx, ctx, input.entityType!, registry);
-    const one = (of: ResolvedEntityType, field: SourcedField) => checkAttributes(of, { [field.field.slice(PREFIX.length)]: field.value }).errors;
-    if (general) {
+    if (!general) throw new ValidationError([{ path: "entityType", message: `This tenant has no approved entity type for ${input.entityType}` }]);
+    if (!input.overwrite) {
+      // A sighting under the more general type was written for that type's fields. A value that type refuses is
+      // still an error; a value the stored, more specific type has no place for is not applied, and stays as
+      // provenance. A direct edit (`overwrite`) is checked against the stored type whole, as before.
+      const one = (of: ResolvedEntityType, field: SourcedField) => checkAttributes(of, { [field.field.slice(PREFIX.length)]: field.value }).errors;
       const refused = written.flatMap((field) => one(general, field));
       if (refused.length > 0) throw new ValidationError(refused);
+      written = written.filter((field) => one(type, field).length === 0);
     }
-    written = written.filter((field) => one(type, field).length === 0);
   }
 
   const { values, errors } = checkAttributes(type, Object.fromEntries(written.map((field) => [field.field.slice(PREFIX.length), field.value])));

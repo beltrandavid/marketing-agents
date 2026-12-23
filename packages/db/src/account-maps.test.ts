@@ -425,7 +425,7 @@ describe("msf WI-21-T04: one person at two organizations keeps both roles, and a
     const short = await staff(ctx, rooftop, page, "J. Ortiz", "Sales Consultant");
     expect(short).toMatchObject({ outcome: "review", matchedIds: [jonathan.personId] });
     // Jane Ortiz is stored afterwards. The next sighting of "J. Ortiz" may be her too, and the item says so.
-    const jane = stored(await staff(ctx, rooftop, page, "Jane Ortiz", "General Sales Manager", undefined, day(2), day(3)));
+    const jane = stored(await staff(ctx, rooftop, page, "Jane Ortiz", "General Sales Manager", undefined, day(1), day(3)));
     const again = await staff(ctx, rooftop, page, "J. Ortiz", "Sales Consultant", undefined, day(2), day(3));
     if (short.outcome !== "review" || again.outcome !== "review") throw new Error("setup");
     expect(again.reviewItemId).toBe(short.reviewItemId);
