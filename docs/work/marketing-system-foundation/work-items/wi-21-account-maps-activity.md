@@ -107,6 +107,13 @@ evidence:
     result: pass
     source: "npm run test (selectors 'msf WI-21')"
     limitations: "Local run of the whole suite at this revision after CodeRabbit's second review (368 tests passed, with lint and typecheck). Postgres 16 here, 17 in CI and on Neon. Not run on Neon. Migration 0008 is applied from scratch by every test run, including as a non-superuser owner in WI-21-T08. The sweep's handling of a failing tenant was checked by hand and has no committed test."
+  - scenarios: [WI-21-T06, WI-21-T08]
+    revision: "753e95ad74283c102748c544e321d17e211842e7"
+    date: "2026-12-23"
+    environment: "Local container, Node 22.24.0, Postgres 16.16 with PostGIS 3.4 installed from apt"
+    result: pass
+    source: "npm run test (selectors 'msf WI-21')"
+    limitations: "Local run of the whole suite at this revision (368 tests passed, with lint and typecheck). Migration 0009 is applied from scratch by every test run, including as a non-superuser owner in WI-21-T08; the new check failed with the address match removed. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
 ---
 
 # WI-21: Account maps show each organization's people by role, with active status
