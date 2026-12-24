@@ -128,6 +128,13 @@ evidence:
     result: pass
     source: "npm run test (selectors 'msf WI-21')"
     limitations: "Local run of the whole suite at this revision (371 tests passed, with lint and typecheck). The new check on a snapshot that lists two titles a person holds failed before the change. Two entries with the same name and the same title are still merged; see Remaining limitations. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
+  - scenarios: [WI-21-T06, WI-21-T08]
+    revision: "186d0fddc1cff50a0953f05a3211e5cb159fd814"
+    date: "2026-12-23"
+    environment: "Local container, Node 22.24.0, Postgres 16.16 with PostGIS 3.4 installed from apt"
+    result: pass
+    source: "npm run test (selectors 'msf WI-21')"
+    limitations: "Local run of the whole suite at this revision (372 tests passed, with lint, typecheck, the documentation check, the schema drift check, and a console production build). Migration 0010 is applied from scratch by every test run, including as a non-superuser owner in WI-21-T08. The new erased-name check failed with the marker comparison turned off. Postgres 16 here, 17 in CI and on Neon. Not run on Neon. The key came from a test constant; no deployment has ERASURE_MARKER_KEY set yet."
 ---
 
 # WI-21: Account maps show each organization's people by role, with active status

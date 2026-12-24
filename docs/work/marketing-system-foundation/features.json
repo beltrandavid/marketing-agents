@@ -1258,7 +1258,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "753e95ad74283c102748c544e321d17e211842e7",
+            "revision": "186d0fddc1cff50a0953f05a3211e5cb159fd814",
             "date": "2026-12-23"
           }
         },
@@ -1287,7 +1287,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "753e95ad74283c102748c544e321d17e211842e7",
+            "revision": "186d0fddc1cff50a0953f05a3211e5cb159fd814",
             "date": "2026-12-23"
           }
         }
