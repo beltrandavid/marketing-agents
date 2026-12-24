@@ -1,7 +1,7 @@
 import { EntityTypeRegistry } from "@marketing-agents/core";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { DatabaseHandle } from "./client";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { openDatabase, type DatabaseHandle } from "./client";
 import { AccessRefusedError, OperatorRequiredError, ValidationError, VersionConflictError } from "./errors";
 import { accountMap, recordOrganizationStatus, relateOrganizations } from "./repositories/account-map";
 import { checkContact, recordConsent, recordSuppression } from "./repositories/consent";
@@ -73,9 +73,19 @@ function stored(result: PersonWriteResult) {
 }
 
 /** Write a person a staff page lists, with their email when the page shows one. */
-async function staff(ctx: TenantContext, organizationId: string, page: string, fullName: string, title: string, email?: string, at: Date = day(0), now: Date = day(1)) {
+async function staff(
+  ctx: TenantContext,
+  organizationId: string,
+  page: string,
+  fullName: string,
+  title: string,
+  email?: string,
+  at: Date = day(0),
+  now: Date = day(1),
+  on: DatabaseHandle = handle,
+) {
   return writePerson(
-    handle.db,
+    on.db,
     ctx,
     {
       fields: from(page, { fullName }, at),
@@ -811,6 +821,73 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
     expect(JSON.stringify(await items())).toContain("robert.smith@baysidekia.example");
     expect(await erasePerson(handle.db, asOperator(ctx), robert.personId)).toMatchObject({ reviewItems: 1 });
     expect(JSON.stringify(await items())).not.toContain("robert.smith@baysidekia.example");
+  });
+
+  it("asks an operator about a candidate who may be someone erased, and keeps no copy of one who is", async () => {
+    const ctx = await dealerTenant();
+    const operator = asOperator(ctx);
+    const rooftop = await dealer(ctx, "Summit Subaru");
+    const elsewhere = await dealer(ctx, "Summit Mazda");
+    const page = "https://summitsubaru.example/staff";
+    const people = () => handle.db.select().from(schema.people).where(sql`${schema.people.tenantId} = ${ctx.tenantId}`);
+    const items = () => handle.db.select().from(schema.entityReviewItems).where(sql`${schema.entityReviewItems.tenantId} = ${ctx.tenantId}`);
+    const open = async () => (await listOpenReviewItems(handle.db, ctx)).filter((row) => row.entityType === "person");
+
+    // Jonathan Ortiz is listed with no address of his own, so after his erasure only his name could give him away.
+    const jonathan = stored(await staff(ctx, rooftop, page, "Jonathan Ortiz", "General Manager"));
+    await erasePerson(handle.db, operator, jonathan.personId);
+    const markers = await handle.db.select().from(schema.erasedPersonMarkers).where(sql`${schema.erasedPersonMarkers.tenantId} = ${ctx.tenantId}`);
+    // His name and its seven shortened forms, for the rooftop and for no organization. Nothing in them reads as a name.
+    expect(markers.map((row) => row.form).sort()).toEqual([...Array<string>(2).fill("name"), ...Array<string>(14).fill("short")]);
+    expect(JSON.stringify(markers)).not.toMatch(/ortiz|jonathan/i);
+    expect(markers.every((row) => /^[0-9a-f]{64}$/.test(row.nameHash))).toBe(true);
+
+    // The next crawl lists him again. He is not stored: an operator is asked, once.
+    const again = await staff(ctx, rooftop, page, "Jonathan Ortiz", "General Manager", undefined, day(2), day(3));
+    expect(again).toMatchObject({ outcome: "review", matchedIds: [] });
+    expect(await staff(ctx, rooftop, page, "Jonathan Ortiz", "General Manager", undefined, day(4), day(5))).toEqual(again);
+    expect((await open()).map((row) => row.reason)).toEqual(["erased_name"]);
+    expect(await people()).toHaveLength(0);
+    // A shortened form of the name at that rooftop is asked about too, and so is the bare name with no role.
+    const jon = await staff(ctx, rooftop, page, "Jon Ortiz", "Sales Consultant", "jon@summitsubaru.example", day(2), day(3));
+    expect(jon).toMatchObject({ outcome: "review", matchedIds: [] });
+    expect(await writePerson(handle.db, ctx, { fields: from(page, { fullName: "J. Ortiz" }) }, { now: day(3), registry })).toMatchObject({ outcome: "review" });
+    expect((await open()).map((row) => row.reason)).toEqual(["erased_name", "erased_name", "erased_name"]);
+    // Another first name there, and the same name at another rooftop, are other people.
+    expect(await staff(ctx, rooftop, page, "Jane Ortiz", "Finance Manager", undefined, day(2), day(3))).toMatchObject({ outcome: "created" });
+    expect(await staff(ctx, elsewhere, "https://summitmazda.example/staff", "Jonathan Ortiz", "Service Manager", undefined, day(2), day(3))).toMatchObject({ outcome: "created" });
+
+    // The operator says the first one is him. The copy of his name goes, and the answer still holds.
+    if (again.outcome !== "review" || jon.outcome !== "review") throw new Error("setup");
+    const rejected = await resolvePersonReview(handle.db, operator, again.reviewItemId, { action: "reject" }, { now: day(5), registry });
+    expect(rejected).toMatchObject({ status: "rejected", candidate: { erased: true } });
+    expect(rejected.candidateKey).toMatch(/^erased:[0-9a-f]{64}$/);
+    expect(JSON.stringify((await items()).filter((row) => row.id === again.reviewItemId))).not.toMatch(/ortiz|jonathan/i);
+    expect(await staff(ctx, rooftop, page, "Jonathan Ortiz", "General Manager", undefined, day(6), day(7))).toEqual({ outcome: "rejected", reviewItemId: again.reviewItemId });
+    // No event says who was asked about.
+    expect(JSON.stringify(await listEvents(handle.db, ctx, { limit: 500 }))).not.toMatch(/ortiz/i);
+
+    // The operator says Jon is someone else. He is stored, and his own entries are not asked about again:
+    // the same entry, and a new title under his own email. A new title with only the name is.
+    const kept = await resolvePersonReview(handle.db, operator, jon.reviewItemId, { action: "create" }, { now: day(5), registry });
+    const jonId = kept.resolvedEntityId!;
+    expect(await staff(ctx, rooftop, page, "Jon Ortiz", "Sales Consultant", undefined, day(6), day(7))).toMatchObject({ outcome: "merged", personId: jonId });
+    expect(await staff(ctx, rooftop, page, "Jon Ortiz", "Sales Manager", "jon@summitsubaru.example", day(8), day(9))).toMatchObject({ outcome: "merged", personId: jonId });
+    expect(await staff(ctx, rooftop, page, "Jon Ortiz", "General Manager", undefined, day(10), day(11))).toMatchObject({
+      outcome: "review",
+      matchedIds: expect.arrayContaining([jonId]),
+    });
+    expect((await open()).at(-1)).toMatchObject({ reason: "erased_name" });
+
+    // A database opened without the key cannot write or erase people at all, rather than skip the comparison.
+    const keyless = openDatabase(inject("databaseUrl"), { max: 1 });
+    try {
+      await expect(staff(ctx, rooftop, page, "Jon Ortiz", "Sales Consultant", undefined, day(6), day(7), keyless)).rejects.toThrow(/ERASURE_MARKER_KEY/);
+      await expect(erasePerson(keyless.db, operator, jonId)).rejects.toThrow(/ERASURE_MARKER_KEY/);
+    } finally {
+      await keyless.close();
+    }
+    expect(await getPerson(handle.db, ctx, jonId)).toMatchObject({ fullName: "Jon Ortiz" });
   });
 
   it("waits for a writer that holds one of the person's addresses, then removes what it wrote", async () => {

@@ -71,6 +71,13 @@
       "when": 1798017816619,
       "tag": "0009_erase_queued_by_address",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798082860666,
+      "tag": "0010_erased_person_markers",
+      "breakpoints": true
     }
   ]
 }

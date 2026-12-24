@@ -9,7 +9,8 @@ import { loadRootEnvFiles } from "@marketing-agents/core/env-files";
  *   OPERATOR_PASSWORD='at least 12 characters' npm run operator:create -- --email you@example.com --name "Your Name" [--admin]
  *
  * The password comes from the environment so it stays out of shell arguments and process lists.
- * Reads DATABASE_URL and BETTER_AUTH_SECRET from apps/web/.env.local, then the repository root's files.
+ * Reads the console configuration (DATABASE_URL, BETTER_AUTH_SECRET, ERASURE_MARKER_KEY) from apps/web/.env.local,
+ * then the repository root's files.
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
 loadRootEnvFiles(path.resolve(here, ".."));

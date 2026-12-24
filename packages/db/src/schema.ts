@@ -510,6 +510,30 @@ export const entityReviewItems = pgTable(
   ],
 );
 
+/**
+ * What is remembered of an erased person, so that the next crawl does not quietly store them again (REQ-026):
+ * keyed hashes of their name, one set per organization they had a role at and one for no organization. The key
+ * is outside the database (ERASURE_MARKER_KEY), the tenant and the organization are inside the hash, and no
+ * row points at an erasure, so the table alone says only how many markers a tenant has.
+ */
+export const erasedPersonMarkers = pgTable(
+  "erased_person_markers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId().references(() => tenants.id),
+    /** HMAC-SHA256, hex. */
+    nameHash: text("name_hash").notNull(),
+    /** `name`: the first and last word of the name. `short`: that name with a shortened first word. */
+    form: text("form", { enum: ["name", "short"] }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("erased_person_markers_key").on(t.tenantId, t.nameHash, t.form),
+    check("erased_person_markers_form", sql`${t.form} IN ('name', 'short')`),
+    check("erased_person_markers_hash", sql`${t.nameHash} ~ '^[0-9a-f]{64}$'`),
+  ],
+);
+
 export const consentRecords = pgTable(
   "consent_records",
   {

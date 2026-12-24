@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isNameVariant, isSharedMailbox, normalizePersonName, personGeneration, personMatchKey } from "./people";
+import { isNameVariant, isSharedMailbox, normalizePersonName, personGeneration, personMatchKey, personNameForms } from "./people";
 import { isReachable, nextDeliverability, roleState, type RoleObservation } from "./status";
 
 const day = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 24 * 60 * 60 * 1000);
@@ -104,6 +104,27 @@ describe("msf WI-21-T04: names are compared for identity without guessing", () =
     expect(personGeneration("Jim Koons, PhD")).toBe("");
     expect(personGeneration("Jr")).toBe("");
     expect(isNameVariant("Jim Koons", "Jim Koons Jr.")).toBe(true);
+    // The hashed forms agree with isNameVariant: one name's form is the other's name or one of its shortenings.
+    const variantByForms = (a: string, b: string) => {
+      const [left, right] = [personNameForms(a), personNameForms(b)];
+      return left.name === right.name || left.shortened.includes(right.name) || right.shortened.includes(left.name);
+    };
+    expect(personNameForms("Dr. Jonathan Q. Ortiz Jr.")).toEqual({
+      name: "jonathan ortiz",
+      shortened: ["j ortiz", "jo ortiz", "jon ortiz", "jona ortiz", "jonat ortiz", "jonath ortiz", "jonatha ortiz"],
+    });
+    expect(personNameForms("Cher")).toEqual({ name: "cher", shortened: [] });
+    for (const [a, b] of [
+      ["Jon Ortiz", "Jonathan Ortiz"],
+      ["J. Ortiz", "Jonathan Ortiz"],
+      ["Jonathan Q. Ortiz", "Jonathan Ortiz"],
+      ["Bob Ortiz", "Robert Ortiz"],
+      ["Jon Ortiz", "Jon Ortega"],
+      ["Jane Ortiz", "John Ortiz"],
+    ] as const) {
+      expect(variantByForms(a, b), `${a} / ${b}`).toBe(isNameVariant(a, b));
+      expect(variantByForms(b, a), `${b} / ${a}`).toBe(isNameVariant(a, b));
+    }
   });
 
   it("tells a mailbox a team shares from one person's address", () => {

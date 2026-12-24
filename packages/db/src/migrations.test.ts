@@ -12,7 +12,7 @@ import { writeOrganization } from "./repositories/entities";
 import { erasePerson, writePerson } from "./repositories/people";
 import { createTenant } from "./repositories/tenants";
 import * as schema from "./schema";
-import { externalSource, testAgent, testOperator } from "./testing";
+import { externalSource, testAgent, testErasureMarkerKey, testOperator } from "./testing";
 import { tenantContext } from "./tenant-context";
 
 /**
@@ -59,8 +59,8 @@ beforeAll(async () => {
   // The extension is the one thing a platform installs for the owner; Neon does the same.
   await asAdmin(database, (admin) => admin.query("CREATE EXTENSION IF NOT EXISTS postgis"));
   await runMigrations(urlFor(ownerRole, database));
-  owner = openDatabase(urlFor(ownerRole, database), { max: 3 });
-  app = openDatabase(urlFor(appRole, database), { max: 3 });
+  owner = openDatabase(urlFor(ownerRole, database), { max: 3, erasureMarkerKey: testErasureMarkerKey });
+  app = openDatabase(urlFor(appRole, database), { max: 3, erasureMarkerKey: testErasureMarkerKey });
   await owner.db.execute(sql.raw(`GRANT USAGE ON SCHEMA public TO ${appRole}`));
   await owner.db.execute(sql.raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${appRole}`));
   await owner.db.execute(sql.raw(`GRANT EXECUTE ON FUNCTION erase_person(uuid, uuid, text) TO ${appRole}`));

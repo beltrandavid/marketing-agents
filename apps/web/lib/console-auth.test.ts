@@ -18,6 +18,7 @@ beforeAll(async () => {
   process.env.DATABASE_URL = inject("databaseUrl");
   process.env.BETTER_AUTH_SECRET = "test-secret-that-is-at-least-thirty-two-characters";
   process.env.BETTER_AUTH_URL = origin;
+  process.env.ERASURE_MARKER_KEY = "test-key-for-erased-person-markers-0123456789";
   tenantsRoute = await import("../app/api/tenants/route");
   exportRoute = await import("../app/api/tenants/[tenantId]/contracts/[contractId]/export/route");
   authRoute = await import("../app/api/auth/[...all]/route");
@@ -143,9 +144,12 @@ describe("msf WI-05-T01: operator accounts", () => {
 describe("msf WI-05-T01: console configuration", () => {
   it("requires the public origin in production", async () => {
     const { loadConsoleConfig } = await import("@marketing-agents/core");
-    const base = { DATABASE_URL: "postgres://u:p@localhost:5432/db", BETTER_AUTH_SECRET: "x".repeat(32) };
+    const base = { DATABASE_URL: "postgres://u:p@localhost:5432/db", BETTER_AUTH_SECRET: "x".repeat(32), ERASURE_MARKER_KEY: "k".repeat(32) };
     expect(() => loadConsoleConfig({ ...base, NODE_ENV: "production" })).toThrow(/BETTER_AUTH_URL/);
     expect(loadConsoleConfig({ ...base, NODE_ENV: "development" }).BETTER_AUTH_URL).toBeUndefined();
+    // The console erases people, so it cannot start without the key that remembers them.
+    expect(() => loadConsoleConfig({ ...base, ERASURE_MARKER_KEY: "too short" })).toThrow(/ERASURE_MARKER_KEY/);
+    expect(() => loadConsoleConfig({ ...base, ERASURE_MARKER_KEY: undefined })).toThrow(/ERASURE_MARKER_KEY/);
   });
 });
 

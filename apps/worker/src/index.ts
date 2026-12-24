@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadRuntimeConfig } from "@marketing-agents/core";
+import { loadWorkerConfig } from "@marketing-agents/core";
 import { loadRootEnvFiles } from "@marketing-agents/core/env-files";
 import { openDatabase } from "@marketing-agents/db";
 import { checkDatabase } from "./health";
@@ -10,11 +10,11 @@ import "./workflows/metered-run";
 import { scheduleRoleStatusSweep } from "./workflows/role-status-sweep";
 
 loadRootEnvFiles(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.."));
-const config = loadRuntimeConfig(process.env);
+const config = loadWorkerConfig(process.env);
 // The worker uses the direct (unpooled) connection: DBOS needs session features a pooler drops.
 const directUrl = config.DBOS_SYSTEM_DATABASE_URL ?? config.DATABASE_URL;
 const { postgis } = await checkDatabase(directUrl);
-const database = openDatabase(directUrl);
+const database = openDatabase(directUrl, { erasureMarkerKey: config.ERASURE_MARKER_KEY });
 setWorkerDatabase(database);
 await launchWorkflows({ systemDatabaseUrl: directUrl });
 await scheduleRoleStatusSweep();

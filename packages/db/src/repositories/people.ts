@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import {
   entityTypeRegistry,
   isNameVariant,
@@ -5,15 +6,16 @@ import {
   normalizePersonName,
   personGeneration,
   personMatchKey,
+  personNameForms,
   roleKey,
   type EntityTypeRegistry,
   type SourcedField,
 } from "@marketing-agents/core";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
-import type { Database, Transaction } from "../client";
+import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { erasureMarkerKey, type Database, type Transaction } from "../client";
 import { ValidationError, VersionConflictError } from "../errors";
 import { canonicalId } from "../ids";
-import { contactPoints, employmentObservations, employments, entityReviewItems, events, people } from "../schema";
+import { contactPoints, employmentObservations, employments, entityReviewItems, erasedPersonMarkers, events, people } from "../schema";
 import { createdBy, refuse, requireOperatorActor, requireTenant, type TenantContext } from "../tenant-context";
 import { insertRole, lockPeople, parseSource, type ObservationSource } from "./employments";
 import {
@@ -84,7 +86,12 @@ function parseCandidate(ctx: TenantContext, input: WritePersonInput, now: Date):
   };
 }
 
-type Match = { action: "create" } | { action: "erased" } | { action: "merge"; personId: string } | { action: "review"; reason: string; matchedIds: string[] };
+type Match =
+  | { action: "create" }
+  | { action: "erased" }
+  /** `by` says what settled it: an address only that person reads, or the name with a role or a shared address. */
+  | { action: "merge"; personId: string; by: "address" | "name" }
+  | { action: "review"; reason: string; matchedIds: string[] };
 
 /**
  * An address only one person reads. A phone, a postal address, or a mailbox a team shares ("office@") proves
@@ -199,7 +206,7 @@ async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candi
           );
         if (await listedTwice(tx, ctx, personId, candidate.role, roles)) return { action: "review", reason: "same_name_same_page", matchedIds: [personId] };
       }
-      return { action: "merge", personId };
+      return { action: "merge", personId, by: holder.personal ? "address" : "name" };
     }
     if (relevant.length > 0) return { action: "review", reason: "contact_point_conflict", matchedIds: relevant.map(([id]) => id) };
   }
@@ -239,11 +246,76 @@ async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candi
         .where(and(eq(contactPoints.tenantId, ctx.tenantId), eq(contactPoints.personId, personId), eq(contactPoints.channel, "email")));
       const otherEmail = emails.some(personal) && candidate.points.some((point) => point.channel === "email" && personal(point));
       const twice = await listedTwice(tx, ctx, personId, candidate.role, roles);
-      if (!otherEmail && !twice) return { action: "merge", personId };
+      if (!otherEmail && !twice) return { action: "merge", personId, by: "name" };
       if (twice) reason = "same_name_same_page";
     }
   }
   return { action: "review", reason, matchedIds: close.map((row) => row.id) };
+}
+
+/**
+ * A keyed hash that stands for an erased person's name at one organization, or at none. The key is not in the
+ * database, so the stored hashes alone do not give a name back, and two tenants' hashes of one name differ.
+ */
+const markerHash = (key: string, tenantId: string, organizationId: string | null, form: string) =>
+  createHmac("sha256", key).update(["erased-person-marker:v1", tenantId, organizationId ?? "", form].join("\n")).digest("hex");
+
+/** What a rejected candidate who may be an erased person is filed under, in place of the key that names them. */
+const erasedCandidateKey = (key: string, tenantId: string, candidate: string) =>
+  `erased:${createHmac("sha256", key).update(["erased-candidate-key:v1", tenantId, candidate].join("\n")).digest("hex")}`;
+
+/** The review reason for a candidate who may be someone who asked to be erased. */
+const ERASED_NAME = "erased_name";
+
+/**
+ * Whether the candidate has the name, or a shortened or longer form of it, of someone erased from the
+ * organization the candidate is listed at (or, for a candidate with no role, of anyone erased in the tenant).
+ * The comparison is the one `isNameVariant` makes, done on hashes.
+ */
+async function namedLikeErased(tx: Transaction, ctx: TenantContext, key: string, candidate: Candidate): Promise<boolean> {
+  const forms = personNameForms(candidate.fullName);
+  const hash = (form: string) => markerHash(key, ctx.tenantId, candidate.role?.organizationId ?? null, form);
+  const shortened = forms.shortened.map(hash);
+  const [marker] = await tx
+    .select({ id: erasedPersonMarkers.id })
+    .from(erasedPersonMarkers)
+    .where(
+      and(
+        eq(erasedPersonMarkers.tenantId, ctx.tenantId),
+        or(
+          // The erased name itself, or the erased name shortened to the candidate's.
+          eq(erasedPersonMarkers.nameHash, hash(forms.name)),
+          // The candidate's name shortened to the erased one's.
+          shortened.length > 0 ? and(eq(erasedPersonMarkers.form, "name"), inArray(erasedPersonMarkers.nameHash, shortened)) : undefined,
+        ),
+      ),
+    )
+    .limit(1);
+  return Boolean(marker);
+}
+
+/**
+ * Whether a merge is an entry already known to be the stored person's: matched by an address only they read, or
+ * listed under a title they hold. Such an entry is not asked about again because someone of the name was erased.
+ */
+async function isKnownEntry(tx: Transaction, ctx: TenantContext, candidate: Candidate, match: Match): Promise<boolean> {
+  if (match.action !== "merge") return false;
+  if (match.by === "address") return true;
+  if (!candidate.role) return false;
+  const [held] = await tx
+    .select({ id: employments.id })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.tenantId, ctx.tenantId),
+        eq(employments.organizationId, candidate.role.organizationId),
+        eq(employments.personId, match.personId),
+        eq(employments.titleKey, roleKey(candidate.role.title)),
+        ne(employments.status, "departed"),
+      ),
+    )
+    .limit(1);
+  return Boolean(held);
 }
 
 /** Store a candidate on a person, new or existing, with every source kept. */
@@ -294,13 +366,19 @@ export async function writePerson(
   requireTenant(ctx, "writePerson");
   const now = options.now ?? new Date();
   const candidate = parseCandidate(ctx, input, now);
+  const markerKey = erasureMarkerKey(db);
   if (candidate.role) await getOrganization(db, ctx, candidate.role.organizationId);
   return db.transaction(async (tx): Promise<PersonWriteResult> => {
     await lockPeople(tx, ctx.tenantId);
-    const match = await matchPerson(tx, ctx, candidate);
+    let match = await matchPerson(tx, ctx, candidate);
     if (match.action === "erased") {
       await recordEvent(tx, ctx, { type: "person.refused", payload: { reason: "erased" } });
       return { outcome: "erased" };
+    }
+    // Someone of this name was erased from this organization, and the name is all that is left to go by: an
+    // operator decides whether the candidate is that person, unless the entry is already known to be another's.
+    if ((await namedLikeErased(tx, ctx, markerKey, candidate)) && !(await isKnownEntry(tx, ctx, candidate, match))) {
+      match = { action: "review", reason: ERASED_NAME, matchedIds: match.action === "merge" ? [match.personId] : match.action === "review" ? match.matchedIds : [] };
     }
     if (match.action !== "create") {
       // The same candidate seen before: wait on the open item, or apply what an operator decided about it. This
@@ -310,7 +388,14 @@ export async function writePerson(
       const [earlier] = await tx
         .select()
         .from(entityReviewItems)
-        .where(and(eq(entityReviewItems.tenantId, ctx.tenantId), eq(entityReviewItems.entityType, "person"), eq(entityReviewItems.candidateKey, key)))
+        .where(
+          and(
+            eq(entityReviewItems.tenantId, ctx.tenantId),
+            eq(entityReviewItems.entityType, "person"),
+            // A rejected candidate who may be an erased person is kept under a hash of its key, not the key.
+            inArray(entityReviewItems.candidateKey, [key, erasedCandidateKey(markerKey, ctx.tenantId, key)]),
+          ),
+        )
         .orderBy(desc(entityReviewItems.createdAt), desc(entityReviewItems.id))
         .limit(1);
       if (earlier?.status === "open") {
@@ -404,9 +489,15 @@ export async function resolvePersonReview(
       personId = (await storePerson(tx, ctx, candidate, mergeInto, now, options.registry ?? entityTypeRegistry)).personId;
     }
     const status = decision.action === "merge" ? "merged" : decision.action === "create" ? "created" : "rejected";
+    // Rejecting a candidate who may be an erased person says they are that person, or nobody to keep. The copy
+    // of their name and addresses goes, and the answer is kept under a hash of the key so it still holds.
+    const redacted =
+      status === "rejected" && current.reason === ERASED_NAME && current.candidateKey
+        ? { candidate: { erased: true }, candidateKey: erasedCandidateKey(erasureMarkerKey(db), ctx.tenantId, current.candidateKey) }
+        : {};
     const [updated] = await tx
       .update(entityReviewItems)
-      .set({ status, resolvedEntityId: personId, resolvedBy: createdBy(ctx), resolvedAt: sql`now()` })
+      .set({ status, resolvedEntityId: personId, resolvedBy: createdBy(ctx), resolvedAt: sql`now()`, ...redacted })
       .where(where)
       .returning();
     await recordEvent(tx, ctx, {
@@ -458,8 +549,25 @@ export async function erasePerson(db: Database, ctx: TenantContext, personId: st
     if (deleted) throw new VersionConflictError(`Person ${personId} was already erased`);
     await getPerson(db, ctx, personId);
   }
+  const markerKey = erasureMarkerKey(db);
   return db.transaction(async (tx) => {
     await lockPeople(tx, ctx.tenantId);
+    // Before the name goes, leave what will recognize it: keyed hashes of the name and its shortened forms, for
+    // each organization the person had a role at and for none. A later candidate with that name there goes to
+    // an operator instead of being stored. If the function finds nobody to erase, these roll back with it.
+    const [person] = await tx.select({ fullName: people.fullName }).from(people).where(and(eq(people.tenantId, ctx.tenantId), eq(people.id, personId)));
+    if (person) {
+      const roles = await tx
+        .selectDistinct({ organizationId: employments.organizationId })
+        .from(employments)
+        .where(and(eq(employments.tenantId, ctx.tenantId), eq(employments.personId, personId)));
+      const forms = personNameForms(person.fullName);
+      const markers = [null, ...roles.map((role) => role.organizationId)].flatMap((organizationId) => [
+        { tenantId: ctx.tenantId, nameHash: markerHash(markerKey, ctx.tenantId, organizationId, forms.name), form: "name" as const },
+        ...forms.shortened.map((short) => ({ tenantId: ctx.tenantId, nameHash: markerHash(markerKey, ctx.tenantId, organizationId, short), form: "short" as const })),
+      ]);
+      await tx.insert(erasedPersonMarkers).values(markers).onConflictDoNothing();
+    }
     const result = await tx.execute<{ erased: ErasureResult | null }>(
       sql`SELECT erase_person(${ctx.tenantId}::uuid, ${personId}::uuid, ${createdBy(ctx)}) AS erased`,
     );

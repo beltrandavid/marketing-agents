@@ -72,6 +72,23 @@ export function isNameVariant(a: string, b: string): boolean {
   return left[0]!.startsWith(right[0]!) || right[0]!.startsWith(left[0]!);
 }
 
+/**
+ * The forms of a name that `isNameVariant` reads as one person, for comparing names that are only kept as
+ * hashes: the first and last word, and that name with every shortened first word ("j ortiz", "jo ortiz", ...).
+ * Two names of two words or more are variants exactly when one's `name` is the other's `name` or among the
+ * other's `shortened`. A one-word name has only itself.
+ */
+export function personNameForms(name: string): { name: string; shortened: string[] } {
+  const words = normalizePersonName(name).split(" ");
+  if (words.length < 2) return { name: words[0]!, shortened: [] };
+  const first = [...words[0]!];
+  const last = words.at(-1)!;
+  return {
+    name: `${words[0]} ${last}`,
+    shortened: first.slice(0, -1).map((_, index) => `${first.slice(0, index + 1).join("")} ${last}`),
+  };
+}
+
 // Mailboxes that a team reads. Like a main phone line, one of these on two records does not make them one person.
 const SHARED_MAILBOXES = new Set([
   "accounting", "accounts", "admin", "billing", "bookings", "careers", "contact", "contactus", "customerservice", "enquiries", "events",

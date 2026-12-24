@@ -16,8 +16,11 @@ declare module "vitest" {
 export const testOperator: Actor = { kind: "operator", id: "00000000-0000-4000-8000-000000000001" };
 export const testAgent: Actor = { kind: "agent", id: "test-agent", version: "0.0.0" };
 
+/** A fixed key for erased-person markers, so every test database handle compares names the same way. */
+export const testErasureMarkerKey = "test-key-for-erased-person-markers-0123456789";
+
 export function openTestDatabase(): DatabaseHandle {
-  return openDatabase(inject("databaseUrl"), { max: 10 });
+  return openDatabase(inject("databaseUrl"), { max: 10, erasureMarkerKey: testErasureMarkerKey });
 }
 
 export async function makeTenant(handle: DatabaseHandle, actor: Actor = testAgent): Promise<TenantContext> {
