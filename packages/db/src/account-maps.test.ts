@@ -7,7 +7,7 @@ import { accountMap, recordOrganizationStatus, relateOrganizations } from "./rep
 import { checkContact, recordConsent, recordSuppression } from "./repositories/consent";
 import { approveContract, saveContract } from "./repositories/contracts";
 import { getEmployment, recordRole, recordRoleEnded, recordRosterSnapshot, sweepRoleStatus } from "./repositories/employments";
-import { createLead, getContactPoint, getPerson, listOpenReviewItems, listProvenance, recordDeliverability, writeContactPoint, writeOrganization } from "./repositories/entities";
+import { createLead, createPerson, getContactPoint, getPerson, listOpenReviewItems, listProvenance, recordDeliverability, writeContactPoint, writeOrganization } from "./repositories/entities";
 import { listEvents } from "./repositories/events";
 import { insertProvenance } from "./repositories/provenance";
 import { erasePerson, resolvePersonReview, writePerson, type PersonWriteResult } from "./repositories/people";
@@ -888,6 +888,66 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
       await keyless.close();
     }
     expect(await getPerson(handle.db, ctx, jonId)).toMatchObject({ fullName: "Jon Ortiz" });
+  });
+
+  it("refuses a database handle whose key is not the one the markers were made with", async () => {
+    const ctx = await dealerTenant();
+    const operator = asOperator(ctx);
+    const rooftop = await dealer(ctx, "Lakeside Kia");
+    const page = "https://lakesidekia.example/staff";
+    const erased = stored(await staff(ctx, rooftop, page, "Marisol Vega", "General Manager"));
+    const colleague = stored(await staff(ctx, rooftop, page, "Owen Hart", "Sales Manager"));
+    await erasePerson(handle.db, operator, erased.personId);
+
+    // Another process with a different key would hash her name differently and store her again without a word.
+    const other = openDatabase(inject("databaseUrl"), { max: 1, erasureMarkerKey: "a-different-key-that-is-long-enough-0123456789" });
+    try {
+      await expect(staff(ctx, rooftop, page, "Marisol Vega", "General Manager", undefined, day(2), day(3), other)).rejects.toThrow(/ERASURE_MARKER_KEY/);
+      await expect(erasePerson(other.db, operator, colleague.personId)).rejects.toThrow(/ERASURE_MARKER_KEY/);
+      await expect(createPerson(other.db, ctx, { fields: from(page, { fullName: "Marisol Vega" }) })).rejects.toThrow(/ERASURE_MARKER_KEY/);
+    } finally {
+      await other.close();
+    }
+    expect(await getPerson(handle.db, ctx, colleague.personId)).toMatchObject({ fullName: "Owen Hart" });
+    expect(await staff(ctx, rooftop, page, "Marisol Vega", "General Manager", undefined, day(2), day(3))).toMatchObject({ outcome: "review" });
+  });
+
+  it("remembers every name an erased person was stored under", async () => {
+    const ctx = await dealerTenant();
+    const operator = asOperator(ctx);
+    const rooftop = await dealer(ctx, "Harbor Honda");
+    const page = "https://harborhonda.example/staff";
+    const robert = stored(await staff(ctx, rooftop, page, "Robert Smithers", "General Manager", "rsmithers@harborhonda.example"));
+    // A second page lists him by a nickname with the same email; an operator says it is the same man.
+    const bob = await staff(ctx, rooftop, "https://harborhonda.example/about", "Bob Smithers", "General Manager", "rsmithers@harborhonda.example", day(2), day(3));
+    if (bob.outcome !== "review") throw new Error(`setup: ${bob.outcome}`);
+    await resolvePersonReview(handle.db, operator, bob.reviewItemId, { action: "merge", personId: robert.personId }, { now: day(3), registry });
+    await erasePerson(handle.db, operator, robert.personId);
+
+    // Either name with a new address is asked about, not stored.
+    expect(await staff(ctx, rooftop, page, "Bob Smithers", "General Manager", "bob@harborhonda.example", day(4), day(5))).toMatchObject({ outcome: "review" });
+    expect(await staff(ctx, rooftop, page, "Robert Smithers", "General Manager", "robert@harborhonda.example", day(4), day(5))).toMatchObject({ outcome: "review" });
+    const open = (await listOpenReviewItems(handle.db, ctx)).filter((row) => row.entityType === "person");
+    expect(open.map((row) => row.reason)).toEqual(["erased_name", "erased_name"]);
+    expect(await handle.db.select().from(schema.people).where(sql`${schema.people.tenantId} = ${ctx.tenantId}`)).toHaveLength(0);
+  });
+
+  it("does not store an erased person through the plain person write either", async () => {
+    const ctx = await dealerTenant();
+    const operator = asOperator(ctx);
+    const rooftop = await dealer(ctx, "Ridgeline Ford");
+    const page = "https://ridgelineford.example/staff";
+    const erased = stored(await staff(ctx, rooftop, page, "Teodoro Banks", "General Manager"));
+    await erasePerson(handle.db, operator, erased.personId);
+
+    await expect(createPerson(handle.db, ctx, { organizationId: rooftop, fields: from(page, { fullName: "Teodoro Banks" }) })).rejects.toThrow(/erased/);
+    await expect(createPerson(handle.db, ctx, { fields: from(page, { fullName: "Teo Banks" }) })).rejects.toThrow(/erased/);
+    await expect(createPerson(handle.db, operator, { organizationId: rooftop, fields: from(page, { fullName: "Teodoro Banks" }) })).rejects.toThrow(/erased/);
+    expect(await handle.db.select().from(schema.people).where(sql`${schema.people.tenantId} = ${ctx.tenantId}`)).toHaveLength(0);
+    // Another name is stored as before, and a person stored this way with only an organization is remembered there.
+    const other = await createPerson(handle.db, ctx, { organizationId: rooftop, fields: from(page, { fullName: "Priya Nair" }) });
+    await erasePerson(handle.db, operator, other.id);
+    expect(await staff(ctx, rooftop, page, "Priya Nair", "Finance Manager", undefined, day(2), day(3))).toMatchObject({ outcome: "review" });
   });
 
   it("waits for a writer that holds one of the person's addresses, then removes what it wrote", async () => {

@@ -11,6 +11,7 @@ export * from "./repositories/costs";
 export * from "./repositories/entity-types";
 export * from "./repositories/employments";
 export * from "./repositories/people";
+export { verifiedErasureKey } from "./repositories/erasure-markers";
 export * from "./repositories/account-map";
 export * from "./repositories/scores";
 export * from "./repositories/tool-stops";

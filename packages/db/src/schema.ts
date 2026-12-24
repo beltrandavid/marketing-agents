@@ -534,6 +534,23 @@ export const erasedPersonMarkers = pgTable(
   ],
 );
 
+/**
+ * One row for the whole database: a value made from ERASURE_MARKER_KEY by the first process that used it. A
+ * process holding another key would hash names differently and store an erased person again without an error,
+ * so it compares its own value with this one and refuses to write or erase people when they differ. The value
+ * is a keyed hash of a constant and says nothing about anyone. Platform-wide, like `tool_stops`.
+ */
+export const erasureKeyCheck = pgTable(
+  "erasure_key_check",
+  {
+    only: boolean("only").primaryKey().default(true),
+    /** HMAC-SHA256 of a constant, hex. */
+    keyCheck: text("key_check").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [check("erasure_key_check_only", sql`${t.only}`), check("erasure_key_check_hash", sql`${t.keyCheck} ~ '^[0-9a-f]{64}$'`)],
+);
+
 export const consentRecords = pgTable(
   "consent_records",
   {

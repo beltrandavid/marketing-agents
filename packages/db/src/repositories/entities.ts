@@ -24,7 +24,9 @@ import { ValidationError, VersionConflictError } from "../errors";
 import { contactPoints, contracts, entityReviewItems, fieldProvenance, leads, organizations, people, type GeoPoint } from "../schema";
 import { createdBy, refuse, requireOperatorActor, requireTenant, type TenantContext } from "../tenant-context";
 import { applyEntityType, getEntityType, remapRoles, typeRelation } from "./entity-types";
+import { namedLikeErased, verifiedErasureKey } from "./erasure-markers";
 import { recordEvent } from "./events";
+import { lockPeople } from "./people-lock";
 import { fieldValue, insertProvenance, parseFields, reviveDates, type ProvenanceSubject } from "./provenance";
 
 /**
@@ -479,7 +481,10 @@ export function personNames(fullName: string) {
   return { fullName, normalizedName: normalizePersonName(fullName), matchKey: personMatchKey(fullName) };
 }
 
-/** Insert a person without looking for an existing one. Discovery uses `writePerson`, which does. */
+/**
+ * Insert a person without looking for an existing one. Discovery uses `writePerson`, which does. The one
+ * comparison made here is with people who were erased: a name that may be theirs is refused.
+ */
 export async function createPerson(
   db: Database,
   ctx: TenantContext,
@@ -488,7 +493,16 @@ export async function createPerson(
   requireTenant(ctx, "createPerson");
   const fields = parseFields(ctx, input.fields, ["fullName"]);
   if (input.organizationId) await getOrganization(db, ctx, input.organizationId);
+  const markerKey = await verifiedErasureKey(db);
   return db.transaction(async (tx) => {
+    await lockPeople(tx, ctx.tenantId);
+    // This write compares the person with nobody and has no question to ask, so a name that may be an erased
+    // person's is refused, whoever asks. `writePerson` takes the same candidate and puts it to an operator.
+    if (await namedLikeErased(tx, ctx, markerKey, fieldValue(fields, "fullName")!, input.organizationId ?? null)) {
+      throw new ValidationError([
+        { path: "fields.fullName", message: "Someone of this name was erased here. Use writePerson, which asks an operator whether this is the same person" },
+      ]);
+    }
     const [row] = await tx
       .insert(people)
       .values({

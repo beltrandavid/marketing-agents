@@ -21,6 +21,7 @@ import { createdBy, refuse, requireTenant, type TenantContext } from "../tenant-
 import { getOrganization, getPerson } from "./entities";
 import { getEntityType, lockEntityTypes } from "./entity-types";
 import { recordEvent } from "./events";
+import { lockPeople } from "./people-lock";
 import { insertProvenance } from "./provenance";
 
 /**
@@ -44,10 +45,7 @@ export function parseSource(source: unknown, now: Date, path = "source") {
 }
 type ParsedSource = ReturnType<typeof parseSource>;
 
-/** One writer at a time per tenant for people and their roles, so two sources cannot both create the same person. */
-export async function lockPeople(tx: Transaction, tenantId: string): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`people:${tenantId}`}))`);
-}
+export { lockPeople };
 
 async function freshnessDays(db: Queryable, tenantId: string): Promise<number> {
   const [tenant] = await db.select({ days: tenants.freshnessDays }).from(tenants).where(eq(tenants.id, tenantId));
