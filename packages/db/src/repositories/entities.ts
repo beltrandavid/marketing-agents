@@ -492,13 +492,15 @@ export async function createPerson(
 ): Promise<PersonRow> {
   requireTenant(ctx, "createPerson");
   const fields = parseFields(ctx, input.fields, ["fullName"]);
-  if (input.organizationId) await getOrganization(db, ctx, input.organizationId);
+  // One spelling of the id: the erased-person markers are hashes over it, and Postgres reads other spellings as the same row.
+  const organizationId = input.organizationId === undefined ? null : canonicalId(input.organizationId, "organizationId");
+  if (organizationId) await getOrganization(db, ctx, organizationId);
   const markerKey = await verifiedErasureKey(db);
   return db.transaction(async (tx) => {
     await lockPeople(tx, ctx.tenantId);
     // This write compares the person with nobody and has no question to ask, so a name that may be an erased
     // person's is refused, whoever asks. `writePerson` takes the same candidate and puts it to an operator.
-    if (await namedLikeErased(tx, ctx, markerKey, fieldValue(fields, "fullName")!, input.organizationId ?? null)) {
+    if (await namedLikeErased(tx, ctx, markerKey, fieldValue(fields, "fullName")!, organizationId)) {
       throw new ValidationError([
         { path: "fields.fullName", message: "Someone of this name was erased here. Use writePerson, which asks an operator whether this is the same person" },
       ]);
@@ -507,7 +509,7 @@ export async function createPerson(
       .insert(people)
       .values({
         tenantId: ctx.tenantId,
-        organizationId: input.organizationId ?? null,
+        organizationId,
         ...personNames(fieldValue(fields, "fullName")!),
         roleTitle: fieldValue(fields, "roleTitle") ?? null,
         createdBy: createdBy(ctx),

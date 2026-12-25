@@ -942,6 +942,8 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
 
     await expect(createPerson(handle.db, ctx, { organizationId: rooftop, fields: from(page, { fullName: "Teodoro Banks" }) })).rejects.toThrow(/erased/);
     await expect(createPerson(handle.db, ctx, { fields: from(page, { fullName: "Teo Banks" }) })).rejects.toThrow(/erased/);
+    // Postgres reads an id in capitals as the same row, so it must reach the same marker.
+    await expect(createPerson(handle.db, ctx, { organizationId: rooftop.toUpperCase(), fields: from(page, { fullName: "Teodoro Banks" }) })).rejects.toThrow(/erased/);
     await expect(createPerson(handle.db, operator, { organizationId: rooftop, fields: from(page, { fullName: "Teodoro Banks" }) })).rejects.toThrow(/erased/);
     expect(await handle.db.select().from(schema.people).where(sql`${schema.people.tenantId} = ${ctx.tenantId}`)).toHaveLength(0);
     // Another name is stored as before, and a person stored this way with only an organization is remembered there.

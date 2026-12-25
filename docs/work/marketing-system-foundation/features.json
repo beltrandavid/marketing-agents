@@ -566,6 +566,48 @@
           },
           "command": null,
           "latestEvidence": null
+        },
+        {
+          "id": "WI-06-T04",
+          "kind": "integration",
+          "requirements": [
+            "REQ-008"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-06-T04"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-06-T05",
+          "kind": "integration",
+          "requirements": [
+            "REQ-008"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-06-T05"
+          },
+          "command": null,
+          "latestEvidence": null
+        },
+        {
+          "id": "WI-06-T06",
+          "kind": "integration",
+          "requirements": [
+            "REQ-008"
+          ],
+          "path": null,
+          "selector": {
+            "runner": "vitest",
+            "name": "msf WI-06-T06"
+          },
+          "command": null,
+          "latestEvidence": null
         }
       ],
       "passes": false,

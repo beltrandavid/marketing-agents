@@ -37,6 +37,24 @@ tests:
   selector:
     runner: vitest
     name: msf WI-06-T03
+- id: WI-06-T04
+  requirements: *id001
+  kind: integration
+  selector:
+    runner: vitest
+    name: msf WI-06-T04
+- id: WI-06-T05
+  requirements: *id001
+  kind: integration
+  selector:
+    runner: vitest
+    name: msf WI-06-T05
+- id: WI-06-T06
+  requirements: *id001
+  kind: integration
+  selector:
+    runner: vitest
+    name: msf WI-06-T06
 evidence: []
 ---
 
@@ -92,6 +110,27 @@ Carried over from WI-21 (CodeRabbit's review of pull request 4): the extractor m
 - **Action:** Run research.
 - **Expected result:** No tool call other than allowed research tools; the text is stored as data.
 - **Implementation/location:** Vitest with recorded fixtures. Selector name: `msf WI-06-T03`.
+
+### WI-06-T04: A staff-page entry written twice is one person, and two entries are two
+
+- **Preconditions/input:** A recorded staff page that lists two people with the same name and the same title, neither with an email of their own, and a tenant with nobody stored.
+- **Action:** Run the roster step on the snapshot; run it again on the same snapshot, as a retry does; then run it on a later snapshot of the same page.
+- **Expected result:** Each entry carries an identity that is stable within its snapshot. The retry stores nothing new. The two entries are never merged into one person without an operator's answer: one is stored and the other is queued for review, or both are queued.
+- **Implementation/location:** Vitest with recorded fixtures against local Postgres. Selector name: `msf WI-06-T04`.
+
+### WI-06-T05: A name listed twice in one snapshot is asked about before any entry is written
+
+- **Preconditions/input:** A person stored from an earlier snapshot of a staff page; a new snapshot that lists that name twice, with the newly arrived namesake first.
+- **Action:** Run the roster step on the new snapshot.
+- **Expected result:** The step finds the repeated name before it writes any entry. Every entry of that name goes to review, and none is merged into the stored person, whichever is listed first.
+- **Implementation/location:** Vitest with recorded fixtures against local Postgres. Selector name: `msf WI-06-T05`.
+
+### WI-06-T06: The pipeline stores people only through the matching write
+
+- **Preconditions/input:** A person erased from an organization; a recorded staff page of that organization that lists their name again with a new address.
+- **Action:** Run the roster step on the page; search the pipeline's source for calls to `createPerson`.
+- **Expected result:** The candidate is queued for an operator with the reason `erased_name` and no person is stored. No pipeline module calls `createPerson`.
+- **Implementation/location:** Vitest with recorded fixtures against local Postgres, with a check over the worker's source files. Selector name: `msf WI-06-T06`.
 
 ## Delivery
 
