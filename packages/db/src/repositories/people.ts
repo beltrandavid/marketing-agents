@@ -8,7 +8,7 @@ import {
   type EntityTypeRegistry,
   type SourcedField,
 } from "@marketing-agents/core";
-import { and, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Database, Transaction } from "../client";
 import { ValidationError, VersionConflictError } from "../errors";
 import { canonicalId } from "../ids";
@@ -21,6 +21,7 @@ import {
   getPerson,
   insertContactPoint,
   isOwnAddress,
+  LISTED_ADDRESS,
   parseContactPoint,
   personNames,
   type ContactPointInput,
@@ -386,9 +387,14 @@ export async function writePerson(
             eq(entityReviewItems.tenantId, ctx.tenantId),
             eq(entityReviewItems.entityType, "person"),
             // A rejected candidate who may be an erased person is kept under a hash of the name, organization
-            // and title it was listed under, not under its key. With no organization the hash would stand for
-            // the name alone across the tenant, so that answer is not carried over and the question is asked again.
-            inArray(entityReviewItems.candidateKey, candidate.role ? [key, erasedCandidateKey(markerKey, ctx.tenantId, key)] : [key]),
+            // and title it was listed under, not under its key. That answer is about such a candidate only: an
+            // entry known to be a stored colleague's has the same name and title, and is not looked up by it.
+            // With no organization the hash would stand for the name alone across the tenant, so that answer is
+            // not carried over and the question is asked again.
+            inArray(
+              entityReviewItems.candidateKey,
+              candidate.role && match.action === "review" && match.reason === ERASED_NAME ? [key, erasedCandidateKey(markerKey, ctx.tenantId, key)] : [key],
+            ),
           ),
         )
         .orderBy(desc(entityReviewItems.createdAt), desc(entityReviewItems.id))
@@ -577,30 +583,76 @@ export async function erasePerson(db: Database, ctx: TenantContext, personId: st
       const places = [...roles.map((role) => role.organizationId), ...(person.organizationId ? [person.organizationId] : [])];
       const markers = markersFor(markerKey, ctx.tenantId, names, places);
       if (markers.length > 0) await tx.insert(erasedPersonMarkers).values(markers).onConflictDoNothing();
+      // Queued candidates that carry a key: an open one may be a colleague, and a rejected one may be this person.
+      const queued = await tx
+        .select({ id: entityReviewItems.id, status: entityReviewItems.status, candidateKey: entityReviewItems.candidateKey })
+        .from(entityReviewItems)
+        .where(
+          and(
+            eq(entityReviewItems.tenantId, ctx.tenantId),
+            eq(entityReviewItems.entityType, "person"),
+            inArray(entityReviewItems.status, ["open", "rejected"]),
+            isNotNull(entityReviewItems.candidateKey),
+          ),
+        );
+      const named = (key: string, among: string[]) => {
+        const listed = key.split("|")[0]!;
+        return among.some((name) => normalizePersonName(name) === listed || isNameVariant(name, listed));
+      };
+      // An address of their own that an organization listed first stayed the organization's. It becomes theirs
+      // now, so the erasure reaches it, unless someone of another name was listed with it too, stored or waiting
+      // for an operator: then it is a mailbox the business shares, and it stays.
+      const listed = await tx
+        .selectDistinct({ value: fieldProvenance.value })
+        .from(fieldProvenance)
+        .where(
+          and(
+            eq(fieldProvenance.tenantId, ctx.tenantId),
+            eq(fieldProvenance.entityType, "person"),
+            eq(fieldProvenance.entityId, personId),
+            eq(fieldProvenance.field, LISTED_ADDRESS),
+          ),
+        );
+      const addresses = listed.map((row) => row.value).filter((value): value is string => typeof value === "string");
+      if (addresses.length > 0) {
+        const alsoListed = await tx
+          .selectDistinct({ value: fieldProvenance.value })
+          .from(fieldProvenance)
+          .where(
+            and(
+              eq(fieldProvenance.tenantId, ctx.tenantId),
+              eq(fieldProvenance.entityType, "person"),
+              ne(fieldProvenance.entityId, personId),
+              eq(fieldProvenance.field, LISTED_ADDRESS),
+              inArray(sql`${fieldProvenance.value} #>> '{}'`, addresses),
+            ),
+          );
+        const waiting = queued.filter((item) => item.status === "open" && !named(item.candidateKey!, names)).flatMap((item) => item.candidateKey!.split("|").slice(3));
+        const shared = new Set<unknown>([...alsoListed.map((row) => row.value), ...waiting]);
+        for (const address of addresses.filter((value) => !shared.has(value))) {
+          const colon = address.indexOf(":");
+          await tx
+            .update(contactPoints)
+            .set({ personId, version: sql`${contactPoints.version} + 1` })
+            .where(
+              and(
+                eq(contactPoints.tenantId, ctx.tenantId),
+                eq(contactPoints.channel, address.slice(0, colon) as typeof contactPoints.$inferSelect.channel),
+                eq(contactPoints.normalizedValue, address.slice(colon + 1)),
+                isNull(contactPoints.personId),
+                isNull(contactPoints.erasedAt),
+              ),
+            );
+        }
+      }
       // `erase_person` removes queued candidates listed under the person's current name, since one may have
       // been queued before they were stored. It does not know the other names, so those go here, by the same
       // rule: an open or rejected item whose candidate has that name or a shortened or longer form of it.
       const current = normalizePersonName(person.fullName);
       const others = names.filter((name) => normalizePersonName(name) !== current);
-      if (others.length > 0) {
-        const queued = await tx
-          .select({ id: entityReviewItems.id, candidateKey: entityReviewItems.candidateKey })
-          .from(entityReviewItems)
-          .where(
-            and(
-              eq(entityReviewItems.tenantId, ctx.tenantId),
-              eq(entityReviewItems.entityType, "person"),
-              inArray(entityReviewItems.status, ["open", "rejected"]),
-              isNotNull(entityReviewItems.candidateKey),
-            ),
-          );
-        const theirs = queued.filter((item) => {
-          const listed = item.candidateKey!.split("|")[0]!;
-          return others.some((name) => normalizePersonName(name) === listed || isNameVariant(name, listed));
-        });
-        if (theirs.length > 0) {
-          await tx.delete(entityReviewItems).where(and(eq(entityReviewItems.tenantId, ctx.tenantId), inArray(entityReviewItems.id, theirs.map((item) => item.id))));
-        }
+      const theirs = queued.filter((item) => named(item.candidateKey!, others));
+      if (theirs.length > 0) {
+        await tx.delete(entityReviewItems).where(and(eq(entityReviewItems.tenantId, ctx.tenantId), inArray(entityReviewItems.id, theirs.map((item) => item.id))));
       }
     }
     const result = await tx.execute<{ erased: ErasureResult | null }>(

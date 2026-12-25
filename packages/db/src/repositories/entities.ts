@@ -16,7 +16,7 @@ import {
   type EntityTypeRegistry,
   type SourcedField,
 } from "@marketing-agents/core";
-import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Queryable, Transaction } from "../client";
 import { refuseFutureTime } from "../clock";
@@ -583,6 +583,10 @@ export function parseContactPoint(input: ContactPointInput, path = "") {
 export const isOwnAddress = (point: { channel: string; normalizedValue: string }) =>
   point.channel === "social" || (point.channel === "email" && !isSharedMailbox(point.normalizedValue));
 
+/** The field a person's sources name an address under when the address is stored on an organization, not on them. */
+export const LISTED_ADDRESS = "listedAddress";
+export const listedAddress = (point: { channel: string; normalizedValue: string }) => `${point.channel}:${point.normalizedValue}`;
+
 /**
  * Record a contact point. The same value on the same channel resolves to the existing point and
  * adds this source's provenance; how it was obtained and what it permits are kept from the first write.
@@ -622,23 +626,6 @@ export async function insertContactPoint(
     .onConflictDoNothing({ target: [contactPoints.tenantId, contactPoints.channel, contactPoints.normalizedValue] })
     .returning();
   const created = inserted.length > 0;
-  // An address only one person reads may have been stored on the organization first, from a contact page. It
-  // becomes that person's when they are written with it, so that erasing them reaches it. A main line or a
-  // team mailbox stays the organization's: colleagues list it too.
-  if (!created && value.personId && isOwnAddress(value)) {
-    await tx
-      .update(contactPoints)
-      .set({ personId: value.personId, version: sql`${contactPoints.version} + 1` })
-      .where(
-        and(
-          eq(contactPoints.tenantId, ctx.tenantId),
-          eq(contactPoints.channel, value.channel),
-          eq(contactPoints.normalizedValue, value.normalizedValue),
-          isNull(contactPoints.personId),
-          isNull(contactPoints.erasedAt),
-        ),
-      );
-  }
   const [row] = created
     ? inserted
     : await tx
@@ -655,6 +642,21 @@ export async function insertContactPoint(
         .for("share");
   if (row!.erasedAt) return { contactPoint: row!, created: false };
   await insertProvenance(tx, ctx, "contact_point", row!.id, [{ field: "value", value: value.value, provenance: value.provenance }]);
+  // An address only one person reads may have been stored on the organization first, from a contact page. It
+  // stays the organization's, since a small business lists one mailbox on every staff card, and the person's
+  // own sources say they were listed with it. Their erasure takes it when nobody else was (`erasePerson`).
+  if (value.personId && !row!.personId && isOwnAddress(value)) {
+    // The person's row is held while this is written. Their erasure takes that row first, so it either waits
+    // and removes this with the rest of their sources, or has finished, and then nothing is written about them.
+    const [person] = await tx
+      .select({ id: people.id })
+      .from(people)
+      .where(and(eq(people.tenantId, ctx.tenantId), eq(people.id, value.personId)))
+      .for("key share");
+    if (person) {
+      await insertProvenance(tx, ctx, "person", person.id, [{ field: LISTED_ADDRESS, value: listedAddress(value), provenance: value.provenance }]);
+    }
+  }
   await recordEvent(tx, ctx, {
     type: created ? "contact_point.created" : "contact_point.resourced",
     subjectType: "contact_point",

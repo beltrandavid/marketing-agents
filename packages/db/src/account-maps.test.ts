@@ -1129,14 +1129,100 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
     const team = await onOrganization("sales@foothillvolvo.example");
     const nadia = stored(await staff(ctx, rooftop, "https://foothillvolvo.example/staff", "Nadia Cole", "General Manager", "nadia.cole@foothillvolvo.example", day(2), day(3)));
     stored(await staff(ctx, rooftop, "https://foothillvolvo.example/staff", "Nadia Cole", "General Manager", "sales@foothillvolvo.example", day(2), day(3)));
-    // Her own address is now hers; the team mailbox stays the organization's.
-    expect(await getContactPoint(handle.db, ctx, own.contactPoint.id)).toMatchObject({ personId: nadia.personId, organizationId: rooftop });
+    // Both stay the organization's while she is stored: who else lists her address is not known yet.
+    expect(await getContactPoint(handle.db, ctx, own.contactPoint.id)).toMatchObject({ personId: null, organizationId: rooftop });
     expect(await getContactPoint(handle.db, ctx, team.contactPoint.id)).toMatchObject({ personId: null, organizationId: rooftop });
     await erasePerson(handle.db, operator, nadia.personId);
     expect(await getContactPoint(handle.db, ctx, own.contactPoint.id)).toMatchObject({ personId: null, permittedUses: [] });
     expect((await getContactPoint(handle.db, ctx, own.contactPoint.id)).erasedAt).toBeInstanceOf(Date);
     expect(await checkContact(handle.db, ctx, own.contactPoint.id, "email", "marketing")).toMatchObject({ allowed: false });
     expect((await getContactPoint(handle.db, ctx, team.contactPoint.id)).erasedAt).toBeNull();
+  });
+
+  it("keeps an address the organization lists when a colleague is listed with it too", async () => {
+    const ctx = await dealerTenant();
+    const operator = asOperator(ctx);
+    const rooftop = await dealer(ctx, "Hillcrest Mazda");
+    const page = "https://hillcrestmazda.example/staff";
+    // A small business with one mailbox: its contact page shows it, and so does each staff card.
+    const shop = await writeContactPoint(handle.db, ctx, {
+      organizationId: rooftop,
+      channel: "email",
+      value: "hillcrestmazda@mail.example",
+      obtainedVia: "published_on_business_site",
+      permittedUses: ["marketing"],
+      provenance: externalSource("https://hillcrestmazda.example/contact"),
+    });
+    const al = stored(await staff(ctx, rooftop, page, "Al Reyes", "General Manager", "hillcrestmazda@mail.example", day(2), day(3)));
+    const bea = stored(await staff(ctx, rooftop, page, "Bea Stone", "Sales Consultant", "hillcrestmazda@mail.example", day(2), day(3)));
+    expect(bea.personId).not.toBe(al.personId);
+    await erasePerson(handle.db, operator, al.personId);
+    // Bea lists it too, so it was not his alone: it stays, and her entry is still hers.
+    expect(await getContactPoint(handle.db, ctx, shop.contactPoint.id)).toMatchObject({ personId: null, organizationId: rooftop, erasedAt: null });
+    expect(await staff(ctx, rooftop, page, "Bea Stone", "Sales Consultant", "hillcrestmazda@mail.example", day(9), day(10))).toMatchObject({ outcome: "merged", personId: bea.personId });
+    // With him gone she is the only one listed with it, so her erasure reaches it.
+    await erasePerson(handle.db, operator, bea.personId);
+    expect((await getContactPoint(handle.db, ctx, shop.contactPoint.id)).erasedAt).toBeInstanceOf(Date);
+  });
+
+  it("keeps an address the organization lists while a colleague listed with it waits for an operator", async () => {
+    const ctx = await dealerTenant();
+    const operator = asOperator(ctx);
+    const rooftop = await dealer(ctx, "Riverbend Subaru");
+    const elsewhere = await dealer(ctx, "Riverbend Audi");
+    const page = "https://riverbendsubaru.example/staff";
+    const shop = await writeContactPoint(handle.db, ctx, {
+      organizationId: rooftop,
+      channel: "email",
+      value: "riverbendsubaru@mail.example",
+      obtainedVia: "published_on_business_site",
+      permittedUses: ["marketing"],
+      provenance: externalSource("https://riverbendsubaru.example/contact"),
+    });
+    const cy = stored(await staff(ctx, rooftop, page, "Cy Okafor", "General Manager", "riverbendsubaru@mail.example", day(2), day(3)));
+    // Dee Lund is queued, because another Dee Lund works at the other rooftop.
+    const other = stored(await staff(ctx, elsewhere, "https://riverbendaudi.example/staff", "Dee Lund", "Sales Consultant"));
+    const dee = await staff(ctx, rooftop, page, "Dee Lund", "Sales Consultant", "riverbendsubaru@mail.example", day(2), day(3));
+    expect(dee).toMatchObject({ outcome: "review", matchedIds: [other.personId] });
+    if (dee.outcome !== "review") throw new Error("setup");
+    await erasePerson(handle.db, operator, cy.personId);
+    // Her entry lists the mailbox too, so it stays, and so does the question about her.
+    expect(await getContactPoint(handle.db, ctx, shop.contactPoint.id)).toMatchObject({ personId: null, organizationId: rooftop, erasedAt: null });
+    const kept = await resolvePersonReview(handle.db, operator, dee.reviewItemId, { action: "create" }, { now: day(4), registry });
+    expect(kept).toMatchObject({ status: "created" });
+    expect(await getPerson(handle.db, ctx, kept.resolvedEntityId!)).toMatchObject({ fullName: "Dee Lund" });
+  });
+
+  it("still stores a known colleague of the same name and title after an erased-name candidate was rejected", async () => {
+    const ctx = await dealerTenant();
+    const operator = asOperator(ctx);
+    const rooftop = await dealer(ctx, "Lakeside Kia");
+    const page = "https://lakesidekia.example/staff";
+    const entry = (email: string | undefined, n: number) => staff(ctx, rooftop, page, "John Smith", "Sales Consultant", email, day(n), day(n + 1));
+    const first = stored(await entry("john.smith@lakesidekia.example", 0));
+    // A second John Smith in the same job, told apart by his own email and stored by an operator.
+    const asked = await entry("jsmith2@lakesidekia.example", 2);
+    if (asked.outcome !== "review") throw new Error(`setup: ${asked.outcome}`);
+    const second = (await resolvePersonReview(handle.db, operator, asked.reviewItemId, { action: "create" }, { now: day(3), registry })).resolvedEntityId!;
+    await erasePerson(handle.db, operator, first.personId);
+    // The erased one is listed again with a new email, and an operator says it is him.
+    const back = await entry("john@smith.example", 4);
+    if (back.outcome !== "review") throw new Error(`setup: ${back.outcome}`);
+    await resolvePersonReview(handle.db, operator, back.reviewItemId, { action: "reject" }, { now: day(5), registry });
+    // That answer is about the candidate who may be the erased person. The colleague's entry is known to be his.
+    const withEmail = await entry("jsmith2@lakesidekia.example", 6);
+    expect(withEmail).toMatchObject({ outcome: "merged", personId: second });
+    const bare = await entry(undefined, 8);
+    expect(bare).toMatchObject({ outcome: "merged", personId: second });
+    const snapshot = await recordRosterSnapshot(
+      handle.db,
+      ctx,
+      { organizationId: rooftop, source: externalSource(page, day(8)), listed: [stored(bare).employmentId!] },
+      { now: day(9) },
+    );
+    expect(snapshot.departed).toEqual([]);
+    // The rejected candidate stays rejected.
+    expect(await entry("john@smith.example", 10)).toEqual({ outcome: "rejected", reviewItemId: back.reviewItemId });
   });
 
   it("removes a queued candidate listed under a name an operator merged into the erased person", async () => {
