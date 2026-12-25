@@ -36,6 +36,55 @@
       "when": 1797837057940,
       "tag": "0004_tenant_scoped_links",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798011858535,
+      "tag": "0005_account_maps_entity_types_cost_stops",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798011904632,
+      "tag": "0006_contract_immutability_and_erasure",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798015920230,
+      "tag": "0007_erasure_locks_and_cleanup",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798017223611,
+      "tag": "0008_erase_queued_namesakes",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798017816619,
+      "tag": "0009_erase_queued_by_address",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798082860666,
+      "tag": "0010_erased_person_markers",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798083974962,
+      "tag": "0011_erasure_key_check",
+      "breakpoints": true
     }
   ]
 }

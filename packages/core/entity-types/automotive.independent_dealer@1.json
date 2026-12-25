@@ -1,0 +1,20 @@
+{
+  "key": "automotive.independent_dealer",
+  "version": 1,
+  "parent": "automotive.retailer@1",
+  "entity": "organization",
+  "label": "Independent dealer",
+  "fields": [
+    {
+      "key": "specialties",
+      "type": "text_list",
+      "label": "Specialties",
+      "description": "Such as trucks, imports, or cars under a price."
+    },
+    {
+      "key": "buyHerePayHere",
+      "type": "boolean",
+      "label": "In-house financing"
+    }
+  ]
+}

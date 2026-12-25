@@ -1,0 +1,118 @@
+{
+  "key": "weddings.business",
+  "version": 1,
+  "entity": "organization",
+  "label": "Wedding business",
+  "description": "Fields shared by every business that serves weddings.",
+  "fields": [
+    {
+      "key": "serviceAreas",
+      "type": "text_list",
+      "label": "Service areas",
+      "description": "Places the business says it serves, as written."
+    },
+    {
+      "key": "languages",
+      "type": "text_list",
+      "label": "Languages served"
+    },
+    {
+      "key": "priceLevel",
+      "type": "enum",
+      "label": "Price level",
+      "values": [
+        "budget",
+        "mid_range",
+        "premium",
+        "luxury"
+      ],
+      "description": "The business's own prices, never a guess at what its clients spend on others.",
+      "evidenceRequired": true
+    },
+    {
+      "key": "weddingsPerYear",
+      "type": "number",
+      "label": "Weddings per year",
+      "evidenceRequired": true
+    },
+    {
+      "key": "referralStance",
+      "type": "enum",
+      "label": "Referral stance",
+      "values": [
+        "accepts_vendor_applications",
+        "has_preferred_list",
+        "exclusive_vendors",
+        "declines_referrals"
+      ],
+      "description": "What it says about recommending other vendors.",
+      "evidenceRequired": true
+    },
+    {
+      "key": "vendorApplicationUrl",
+      "type": "url",
+      "label": "Vendor application page"
+    },
+    {
+      "key": "lastPublishedWedding",
+      "type": "date",
+      "label": "Latest published wedding",
+      "evidenceRequired": true
+    }
+  ],
+  "roles": [
+    {
+      "name": "Owner",
+      "titles": [
+        "Founder",
+        "Co-Founder",
+        "Co-Owner",
+        "Principal"
+      ],
+      "function": "executive",
+      "seniority": "owner",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "General Manager",
+      "titles": [
+        "GM"
+      ],
+      "function": "operations",
+      "seniority": "executive",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "Marketing Manager",
+      "titles": [
+        "Marketing Director",
+        "Director of Marketing"
+      ],
+      "function": "marketing",
+      "seniority": "manager",
+      "decisionRole": "influencer"
+    }
+  ],
+  "fitCriteria": [
+    {
+      "criterion": "Serves the target area",
+      "weight": 0.3,
+      "description": "Evidence that it works in the campaign's geography."
+    },
+    {
+      "criterion": "Open to referrals",
+      "weight": 0.3,
+      "description": "Takes vendor applications or publishes a preferred list."
+    },
+    {
+      "criterion": "Recent activity",
+      "weight": 0.2,
+      "description": "Distinct weddings published in the last 12 months."
+    },
+    {
+      "criterion": "Matching price level",
+      "weight": 0.2,
+      "description": "Its own price level matches the offer."
+    }
+  ]
+}

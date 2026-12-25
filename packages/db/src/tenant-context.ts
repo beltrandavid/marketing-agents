@@ -1,7 +1,7 @@
 import { actorLabel, actorSchema, type Actor } from "@marketing-agents/core";
 import { z } from "zod";
 import type { Queryable } from "./client";
-import { AccessRefusedError, TenantRequiredError } from "./errors";
+import { AccessRefusedError, OperatorRequiredError, TenantRequiredError } from "./errors";
 import { events } from "./schema";
 
 /**
@@ -36,6 +36,11 @@ export function requireTenant(ctx: TenantContext | null | undefined, operation: 
 
 export function createdBy(ctx: TenantContext): string {
   return actorLabel(ctx.actor);
+}
+
+/** Refuse an action that only a person may take. */
+export function requireOperatorActor(ctx: TenantContext, action: string): void {
+  if (ctx.actor.kind !== "operator") throw new OperatorRequiredError(action);
 }
 
 /**

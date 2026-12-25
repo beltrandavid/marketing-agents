@@ -1,0 +1,158 @@
+{
+  "key": "automotive.retailer",
+  "version": 1,
+  "entity": "organization",
+  "label": "Automotive retailer",
+  "description": "Fields and roles shared by dealer groups and dealerships.",
+  "fields": [
+    {
+      "key": "vehicleConditions",
+      "type": "enum_list",
+      "label": "Sells",
+      "values": [
+        "new",
+        "certified",
+        "used"
+      ]
+    },
+    {
+      "key": "inventoryCount",
+      "type": "number",
+      "label": "Vehicles in stock",
+      "evidenceRequired": true
+    },
+    {
+      "key": "dealerLicense",
+      "type": "text",
+      "label": "Dealer license number",
+      "evidenceRequired": true
+    },
+    {
+      "key": "financingAvailable",
+      "type": "boolean",
+      "label": "Offers financing"
+    }
+  ],
+  "roles": [
+    {
+      "name": "Dealer Principal",
+      "titles": [
+        "Owner",
+        "Dealer Owner",
+        "President",
+        "Principal Dealer"
+      ],
+      "function": "executive",
+      "seniority": "owner",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "General Manager",
+      "titles": [
+        "GM",
+        "Executive Manager"
+      ],
+      "function": "executive",
+      "seniority": "executive",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "General Sales Manager",
+      "titles": [
+        "GSM",
+        "Sales Director",
+        "Director of Sales"
+      ],
+      "function": "sales",
+      "seniority": "director",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "Sales Manager",
+      "titles": [
+        "New Car Sales Manager",
+        "Used Car Sales Manager",
+        "New Car Manager",
+        "Used Car Manager",
+        "Pre-Owned Sales Manager",
+        "Desk Manager"
+      ],
+      "function": "sales",
+      "seniority": "manager",
+      "decisionRole": "influencer"
+    },
+    {
+      "name": "Internet Sales Manager",
+      "titles": [
+        "Internet Manager",
+        "Internet Director",
+        "Internet Sales Director",
+        "BDC Manager"
+      ],
+      "function": "sales",
+      "seniority": "manager",
+      "decisionRole": "influencer"
+    },
+    {
+      "name": "Sales Representative",
+      "titles": [
+        "Sales Consultant",
+        "Salesperson",
+        "Sales Associate",
+        "Sales Professional",
+        "Internet Sales Consultant"
+      ],
+      "function": "sales",
+      "seniority": "staff",
+      "decisionRole": "user"
+    },
+    {
+      "name": "Finance Manager",
+      "titles": [
+        "F&I Manager",
+        "Finance Director",
+        "Finance and Insurance Manager"
+      ],
+      "function": "finance",
+      "seniority": "manager",
+      "decisionRole": "influencer"
+    },
+    {
+      "name": "Marketing Director",
+      "titles": [
+        "Marketing Manager",
+        "Director of Marketing"
+      ],
+      "function": "marketing",
+      "seniority": "director",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "Service Manager",
+      "titles": [
+        "Service Director",
+        "Fixed Operations Director"
+      ],
+      "function": "service",
+      "seniority": "manager",
+      "decisionRole": "user"
+    }
+  ],
+  "fitCriteria": [
+    {
+      "criterion": "Relevant inventory",
+      "weight": 0.4,
+      "description": "Stock that matches what the offer needs."
+    },
+    {
+      "criterion": "Reachable decision maker",
+      "weight": 0.4,
+      "description": "A named sales or general manager with a published business route."
+    },
+    {
+      "criterion": "In the target area",
+      "weight": 0.2,
+      "description": "Evidence that it operates in the campaign's geography."
+    }
+  ]
+}

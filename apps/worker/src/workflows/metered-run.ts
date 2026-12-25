@@ -6,10 +6,12 @@ import {
   finishRun,
   getRun,
   recordEvent,
+  recordToolOutcome,
   reserveCost,
   settleCost,
   schema,
   tenantContext,
+  type StopScope,
 } from "@marketing-agents/db";
 import { and, eq, sql } from "drizzle-orm";
 import { billableTool } from "../costs/billable-tools";
@@ -19,10 +21,12 @@ const { events } = schema;
 
 /**
  * A durable loop over billable tool calls for one run, with cost caps and a circuit breaker
- * (REQ-015). Every call reserves its estimated cost first; when a cap refuses, the run stops as
- * `capped` and keeps the results gathered so far. After `breakerThreshold` consecutive failures
- * the run stops as `halted`. Each step is checkpointed by DBOS, so a restarted worker resumes the
- * loop instead of repeating finished calls.
+ * (REQ-015). Every call reserves the most it can cost first; when a cap refuses, the run stops as
+ * `capped` and keeps the results gathered so far. After `breakerThreshold` consecutive failures of
+ * the tool in this run, counted across every workflow sharing the run, the run stops as `halted`. A
+ * call that costs more than the tool's maximum halts the run and stops the tool for every tenant.
+ * Each step is checkpointed by DBOS, so a restarted worker resumes the loop instead of repeating
+ * finished calls.
  */
 
 export interface MeteredRunInput {
@@ -44,8 +48,8 @@ export type MeteredRunResult =
 type CallOutcome =
   | { ok: true; output: unknown; costUsd: number }
   | { ok: false; error: string }
-  /** Not called: the kill switch was engaged or the run stopped after the reservation. */
-  | { ok: false; stopped: "kill_switch" | "run_not_running"; mayHaveCharged: boolean };
+  /** Not called: the kill switch was engaged, or the run or the tool stopped, after the reservation. */
+  | { ok: false; stopped: StopScope; mayHaveCharged: boolean };
 
 /** Retry a short database action inside a step, for brief connection drops. */
 async function withRetries<T>(action: () => Promise<T>, attempts = 5): Promise<T> {
@@ -105,6 +109,9 @@ async function recordEventOnce(
   return true;
 }
 
+/** The most consecutive failures of one tool that any run may ask to tolerate. */
+export const MAX_BREAKER_THRESHOLD = 10;
+
 /** Step options for finishing a run: finishRun is idempotent, so database errors are retried. */
 const finishStep = (name: string) => ({ name, retriesAllowed: true, maxAttempts: 10, intervalSeconds: 2, backoffRate: 2 });
 
@@ -112,7 +119,8 @@ async function meteredRunWorkflow(
   input: MeteredRunInput,
 ): Promise<MeteredRunResult> {
   const ctx = tenantContext(input.tenantId, input.actor);
-  const threshold = input.breakerThreshold ?? 3;
+  // A caller may ask for a stricter breaker, never a looser one than the platform allows.
+  const threshold = Math.min(Math.max(1, Math.trunc(input.breakerThreshold ?? 3)), MAX_BREAKER_THRESHOLD);
   const workflowId = DBOS.workflowID!;
   let calls = 0;
   try {
@@ -144,7 +152,6 @@ async function meteredRunWorkflow(
   async function runCalls(): Promise<MeteredRunResult> {
     // Resolved inside the failure handler, so an unknown tool marks the run failed.
     const tool = billableTool(input.tool);
-    let consecutiveFailures = 0;
 
     for (const [index, toolInput] of input.inputs.entries()) {
       const idempotencyKey = `${workflowId}:${index}`;
@@ -154,7 +161,8 @@ async function meteredRunWorkflow(
             runId: input.runId,
             agent: input.agent,
             category: tool.category,
-            amountUsd: tool.estimateUsd,
+            tool: tool.name,
+            amountUsd: tool.maxUsd,
             idempotencyKey,
             description: `${tool.name} call ${index}`,
           }),
@@ -195,7 +203,7 @@ async function meteredRunWorkflow(
           // Checked again right before the provider: the switch may have been engaged, or the run
           // stopped, since the reservation (for example while this worker was down).
           const gate = await withRetries(() =>
-            callGate(workerDatabase().db, ctx, input.runId),
+            callGate(workerDatabase().db, ctx, { runId: input.runId, tool: tool.name }),
           );
           if (!gate.open) {
             return { ok: false, stopped: gate.scope, mayHaveCharged: retried };
@@ -203,6 +211,7 @@ async function meteredRunWorkflow(
           try {
             const { output, costUsd } = await tool.call(toolInput, {
               idempotencyKey,
+              maxUsd: tool.maxUsd,
             });
             return { ok: true, output, costUsd };
           } catch (error) {
@@ -213,38 +222,30 @@ async function meteredRunWorkflow(
       );
 
       // Recording is a separate, retried step: a database error is never counted as a tool failure,
-      // and a retry cannot add the same call's result twice.
-      const overrunUsd = await DBOS.runStep(
-        async (): Promise<string | null> => {
-          if (outcome.ok) {
-            const settled = await settleCost(
-              workerDatabase().db,
-              ctx,
-              reservation.reservationId,
-              outcome.costUsd,
-            );
-            await appendRunResult(workerDatabase().db, ctx, input.runId, {
-              callId: idempotencyKey,
-              index,
-              output: outcome.output,
-            });
-            return settled.overrunUsd;
-          } else if ("stopped" in outcome) {
+      // and a retry cannot add the same call's result, or count the same failure, twice.
+      const recorded = await DBOS.runStep(
+        async (): Promise<{ overrunUsd: string | null; consecutiveFailures: number }> => {
+          const db = workerDatabase().db;
+          if (!outcome.ok && "stopped" in outcome) {
             // Never called, so nothing was spent: release the reservation. An earlier attempt that
             // may have reached the provider keeps its reservation as spent.
-            if (!outcome.mayHaveCharged) {
-              await settleCost(workerDatabase().db, ctx, reservation.reservationId, 0);
-            }
-            return null;
-          } else {
-            // A failed call may still have been billed, so its reservation stays as spent.
-            await recordEventOnce(ctx, input.runId, "tool.failed", idempotencyKey, {
-              tool: tool.name,
-              index,
-              error: outcome.error,
-            });
-            return null;
+            if (!outcome.mayHaveCharged) await settleCost(db, ctx, reservation.reservationId, 0);
+            return { overrunUsd: null, consecutiveFailures: 0 };
           }
+          let overrunUsd: string | null = null;
+          if (outcome.ok) {
+            overrunUsd = (await settleCost(db, ctx, reservation.reservationId, outcome.costUsd)).overrunUsd;
+            await appendRunResult(db, ctx, input.runId, { callId: idempotencyKey, index, output: outcome.output });
+          }
+          // A failed call may still have been billed, so its reservation stays as spent.
+          const { consecutiveFailures } = await recordToolOutcome(db, ctx, {
+            runId: input.runId,
+            tool: tool.name,
+            callId: idempotencyKey,
+            index,
+            error: outcome.ok ? undefined : outcome.error,
+          });
+          return { overrunUsd, consecutiveFailures };
         },
         {
           name: `record-${index}`,
@@ -254,6 +255,7 @@ async function meteredRunWorkflow(
           backoffRate: 2,
         },
       );
+      const { overrunUsd, consecutiveFailures } = recorded;
 
       if (!outcome.ok && "stopped" in outcome) {
         const scope = outcome.stopped;
@@ -266,9 +268,9 @@ async function meteredRunWorkflow(
 
       if (outcome.ok) {
         calls += 1;
-        consecutiveFailures = 0;
         if (overrunUsd) {
-          // The tool cost more than its stated maximum, so its estimates cannot be trusted for the cap.
+          // The tool cost more than its stated maximum, so that maximum cannot be trusted for any cap.
+          // settleCost has already stopped the tool for every tenant.
           await DBOS.runStep(
             () =>
               finishRun(
@@ -284,7 +286,6 @@ async function meteredRunWorkflow(
         }
         continue;
       }
-      consecutiveFailures += 1;
       if (consecutiveFailures >= threshold) {
         await DBOS.runStep(
           async () => {

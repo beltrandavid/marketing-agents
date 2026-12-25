@@ -1,0 +1,51 @@
+{
+  "key": "automotive.dealer_group",
+  "version": 1,
+  "parent": "automotive.retailer@1",
+  "entity": "organization",
+  "label": "Dealer group",
+  "fields": [
+    {
+      "key": "rooftopCount",
+      "type": "number",
+      "label": "Rooftops",
+      "evidenceRequired": true
+    },
+    {
+      "key": "brands",
+      "type": "text_list",
+      "label": "Brands across the group"
+    }
+  ],
+  "roles": [
+    {
+      "name": "Chief Executive Officer",
+      "titles": [
+        "CEO"
+      ],
+      "function": "executive",
+      "seniority": "executive",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "Chief Operating Officer",
+      "titles": [
+        "COO"
+      ],
+      "function": "operations",
+      "seniority": "executive",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "Regional Manager",
+      "titles": [
+        "Platform Manager",
+        "Regional Vice President",
+        "Market President"
+      ],
+      "function": "operations",
+      "seniority": "director",
+      "decisionRole": "decision_maker"
+    }
+  ]
+}

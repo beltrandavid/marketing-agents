@@ -4,19 +4,23 @@ import {
   contractKinds,
   contractReferences,
   MAX_CONTRACT_VERSION,
+  entityTypeRegistry,
   exportContract as serializeContract,
   importContract as parseContractExport,
   parseContractData,
   type ContractKind,
+  type EntitySchema,
+  type EntityTypeRegistry,
   type FieldError,
 } from "@marketing-agents/core";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import type { Database, Queryable } from "../client";
+import type { Database, Queryable, Transaction } from "../client";
 import { canonicalId } from "../ids";
 import { ValidationError, VersionConflictError } from "../errors";
 import { contracts, contractVersions } from "../schema";
-import { createdBy, refuse, requireTenant, type TenantContext } from "../tenant-context";
+import { createdBy, refuse, requireOperatorActor, requireTenant, type TenantContext } from "../tenant-context";
+import { assertEntitySchemaApprovable, checkAudienceRoles, checkEntitySchema } from "./entity-types";
 import { recordEvent } from "./events";
 
 export type ContractVersionRow = typeof contractVersions.$inferSelect;
@@ -68,8 +72,30 @@ async function checkReferences(db: Queryable, tenantId: string, kind: ContractKi
   if (errors.length > 0) throw new ValidationError(errors);
 }
 
+/** Checks a contract needs against the tenant's other contracts, and the lookup key it is stored under. */
+async function checkAgainstTenant(
+  tx: Transaction,
+  ctx: TenantContext,
+  kind: ContractKind,
+  contractId: string,
+  data: Record<string, unknown>,
+  registry: EntityTypeRegistry,
+): Promise<{ lookupKey: string | null }> {
+  await checkReferences(tx, ctx.tenantId, kind, data);
+  if (kind === "audience_spec") await checkAudienceRoles(tx, ctx, data, registry);
+  if (kind !== "entity_schema") return { lookupKey: null };
+  const schema = data as EntitySchema;
+  await checkEntitySchema(tx, ctx, contractId, schema, registry);
+  return { lookupKey: schema.entityType };
+}
+
 /** Validate and save a new version of a contract. The stored version is unchanged on any failure. */
-export async function saveContract(db: Database, ctx: TenantContext, input: SaveContractInput): Promise<ContractVersionRow> {
+export async function saveContract(
+  db: Database,
+  ctx: TenantContext,
+  input: SaveContractInput,
+  registry: EntityTypeRegistry = entityTypeRegistry,
+): Promise<ContractVersionRow> {
   requireTenant(ctx, "saveContract");
   input = { ...input, contractId: input.contractId === undefined ? undefined : canonicalId(input.contractId, "contractId") };
   if (!contractKinds.includes(input.kind)) throw new ValidationError([{ path: "kind", message: "Unknown contract kind" }]);
@@ -99,8 +125,8 @@ export async function saveContract(db: Database, ctx: TenantContext, input: Save
         `Contract ${contractId} is at version ${current?.version ?? 0}, not ${input.expectedVersion}; reload and edit again`,
       );
     }
-    await checkReferences(tx, ctx.tenantId, input.kind, data);
-    await tx.insert(contracts).values({ tenantId: ctx.tenantId, contractId, kind: input.kind }).onConflictDoNothing();
+    const { lookupKey } = await checkAgainstTenant(tx, ctx, input.kind, contractId, data, registry);
+    await tx.insert(contracts).values({ tenantId: ctx.tenantId, contractId, kind: input.kind, lookupKey }).onConflictDoNothing();
     const [row] = await tx
       .insert(contractVersions)
       .values({
@@ -155,14 +181,21 @@ export async function listContracts(db: Queryable, ctx: TenantContext, kind?: Co
     .orderBy(contractVersions.contractId, desc(contractVersions.version));
 }
 
-/** Approve the latest version of a contract. Approving an older version is refused. */
+/**
+ * Approve the latest version of a contract. Approving an older version is refused, and so is an approval
+ * by anyone but an operator: an approved contract is what lets agents start paid work. Approving an
+ * `entity_schema` makes it active; `acknowledgedFailing` is the number of records the operator saw that
+ * would not fit it (see previewEntitySchema).
+ */
 export async function approveContract(
   db: Database,
   ctx: TenantContext,
   contractId: string,
   version: number,
+  options: { acknowledgedFailing?: number; registry?: EntityTypeRegistry } = {},
 ): Promise<ContractVersionRow> {
   requireTenant(ctx, "approveContract");
+  requireOperatorActor(ctx, "approve a contract");
   contractId = canonicalId(contractId, "contractId");
   if (!(await latestVersion(db, ctx.tenantId, contractId))) return refuse(db, ctx, "contract", contractId, "approveContract");
   return db.transaction(async (tx) => {
@@ -173,6 +206,10 @@ export async function approveContract(
       throw new VersionConflictError(`Only the latest version (${current.version}) can be approved`);
     }
     if (current.approvedAt) return current;
+    const upgrade =
+      current.kind === "entity_schema"
+        ? await assertEntitySchemaApprovable(tx, ctx, current, options.acknowledgedFailing ?? 0, options.registry ?? entityTypeRegistry)
+        : null;
     const [row] = await tx
       .update(contractVersions)
       .set({ approvedBy: createdBy(ctx), approvedAt: sql`now()` })
@@ -190,6 +227,14 @@ export async function approveContract(
       subjectId: contractId,
       payload: { version },
     });
+    if (upgrade) {
+      await recordEvent(tx, ctx, {
+        type: "entity_schema.activated",
+        subjectType: row!.kind,
+        subjectId: contractId,
+        payload: { entityType: upgrade.entityType, from: upgrade.from, to: upgrade.to, failingRecords: upgrade.failing.total },
+      });
+    }
     return row!;
   });
 }
@@ -211,7 +256,12 @@ export async function exportContract(db: Queryable, ctx: TenantContext, contract
  * it again yields the same bytes. Importing an identical version again is a no-op; a different
  * body under an existing version is refused.
  */
-export async function importContract(db: Database, ctx: TenantContext, json: string): Promise<ContractVersionRow> {
+export async function importContract(
+  db: Database,
+  ctx: TenantContext,
+  json: string,
+  registry: EntityTypeRegistry = entityTypeRegistry,
+): Promise<ContractVersionRow> {
   requireTenant(ctx, "importContract");
   let envelope;
   try {
@@ -249,8 +299,11 @@ export async function importContract(db: Database, ctx: TenantContext, json: str
     if (latest && latest.version > envelope.version) {
       throw new VersionConflictError(`Contract ${envelope.id} is already at version ${latest.version}`);
     }
-    await checkReferences(tx, ctx.tenantId, envelope.kind, envelope.data);
-    await tx.insert(contracts).values({ tenantId: ctx.tenantId, contractId: envelope.id, kind: envelope.kind }).onConflictDoNothing();
+    const { lookupKey } = await checkAgainstTenant(tx, ctx, envelope.kind, envelope.id, envelope.data, registry);
+    await tx
+      .insert(contracts)
+      .values({ tenantId: ctx.tenantId, contractId: envelope.id, kind: envelope.kind, lookupKey })
+      .onConflictDoNothing();
     const [row] = await tx
       .insert(contractVersions)
       .values({

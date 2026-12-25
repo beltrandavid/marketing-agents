@@ -26,6 +26,12 @@ tests:
   selector:
     runner: vitest
     name: msf WI-10-T02
+- id: WI-10-T03
+  requirements: *id001
+  kind: unit
+  selector:
+    runner: vitest
+    name: msf WI-10-T03
 evidence: []
 ---
 
@@ -72,6 +78,13 @@ The reviewer runs as a separate model call with its own prompt and sees sources,
 - **Action:** Request a send for each.
 - **Expected result:** Each request is refused before reaching the gateway.
 - **Implementation/location:** Vitest. Selector name: `msf WI-10-T02`.
+
+### WI-10-T03: First-touch copy without the privacy-notice link is not approved
+
+- **Preconditions/input:** Four drafts to the same prospect, otherwise clean: a first touch that links the tenant's privacy notice, a first touch with no link, a first touch whose link points somewhere other than the tenant's notice, and a follow-up with no link to a prospect whose first touch carried it.
+- **Action:** Run the reviewer on each.
+- **Expected result:** The first touch with the tenant's link passes; the two first touches without it get a fix verdict that names the missing notice and cannot be requested for sending; the follow-up passes. The check is a rule in code on the draft and the tenant's configured notice address, not a model judgment.
+- **Implementation/location:** Vitest. Selector name: `msf WI-10-T03`.
 
 ## Delivery
 

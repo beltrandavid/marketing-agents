@@ -1,0 +1,61 @@
+{
+  "key": "weddings.planner",
+  "version": 1,
+  "parent": "weddings.business@1",
+  "entity": "organization",
+  "label": "Wedding planner",
+  "fields": [
+    {
+      "key": "planningServices",
+      "type": "enum_list",
+      "label": "Planning services",
+      "values": [
+        "full_service",
+        "partial",
+        "month_of",
+        "destination",
+        "design",
+        "proposals"
+      ]
+    },
+    {
+      "key": "recommendsVendors",
+      "type": "boolean",
+      "label": "Helps couples choose vendors",
+      "evidenceRequired": true
+    }
+  ],
+  "roles": [
+    {
+      "name": "Lead Planner",
+      "titles": [
+        "Lead Wedding Planner",
+        "Senior Planner",
+        "Senior Wedding Planner"
+      ],
+      "function": "events",
+      "seniority": "manager",
+      "decisionRole": "decision_maker"
+    },
+    {
+      "name": "Wedding Planner",
+      "titles": [
+        "Planner",
+        "Event Planner"
+      ],
+      "function": "events",
+      "seniority": "staff",
+      "decisionRole": "influencer"
+    },
+    {
+      "name": "Coordinator",
+      "titles": [
+        "Wedding Coordinator",
+        "Day-of Coordinator"
+      ],
+      "function": "events",
+      "seniority": "staff",
+      "decisionRole": "influencer"
+    }
+  ]
+}

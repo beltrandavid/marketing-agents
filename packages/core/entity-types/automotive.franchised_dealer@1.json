@@ -1,0 +1,20 @@
+{
+  "key": "automotive.franchised_dealer",
+  "version": 1,
+  "parent": "automotive.retailer@1",
+  "entity": "organization",
+  "label": "Franchised dealer",
+  "fields": [
+    {
+      "key": "brands",
+      "type": "text_list",
+      "label": "Franchised brands",
+      "evidenceRequired": true
+    },
+    {
+      "key": "certifiedProgram",
+      "type": "boolean",
+      "label": "Certified pre-owned program"
+    }
+  ]
+}

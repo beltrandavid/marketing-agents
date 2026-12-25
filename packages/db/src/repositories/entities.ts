@@ -1,5 +1,11 @@
 import {
+  entityTypeRegistry,
+  isSharedMailbox,
   normalizeContactValue,
+  nextDeliverability,
+  normalizePersonName,
+  personMatchKey,
+  deliverabilityStatuses,
   isSharedPlatformHost,
   normalizeDomain,
   normalizeOrganizationName,
@@ -7,16 +13,22 @@ import {
   toFieldErrors,
   contactChannels,
   contactPurposes,
+  type EntityTypeRegistry,
   type SourcedField,
 } from "@marketing-agents/core";
 import { and, asc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Queryable, Transaction } from "../client";
+import { refuseFutureTime } from "../clock";
 import { canonicalId } from "../ids";
 import { ValidationError, VersionConflictError } from "../errors";
-import { contactPoints, contracts, entityReviewItems, fieldProvenance, leads, organizations, people } from "../schema";
-import { createdBy, refuse, requireTenant, type TenantContext } from "../tenant-context";
+import { contactPoints, contracts, entityReviewItems, fieldProvenance, leads, organizations, people, type GeoPoint } from "../schema";
+import { createdBy, refuse, requireOperatorActor, requireTenant, type TenantContext } from "../tenant-context";
+import { applyEntityType, getEntityType, remapRoles, typeRelation } from "./entity-types";
+import { namedLikeErased, verifiedErasureKey } from "./erasure-markers";
 import { recordEvent } from "./events";
+import { lockPeople } from "./people-lock";
+import { fieldValue, insertProvenance, parseFields, reviveDates, type ProvenanceSubject } from "./provenance";
 
 /**
  * The entity store. Every field value written here carries provenance (REQ-003): external facts
@@ -24,70 +36,7 @@ import { recordEvent } from "./events";
  * confidence, and extractor version. Provenance rows are insert-only, so a merge never discards one.
  */
 
-type EntityType = "organization" | "person" | "contact_point" | "lead";
-
-const fieldsSchema = z.array(sourcedFieldSchema).min(1, "Every write carries at least one sourced field");
-
-/** Operator provenance means a person entered the value, so only an operator may claim it. */
-function assertProvenanceAllowed(ctx: TenantContext, fields: SourcedField[]): void {
-  if (ctx.actor.kind === "operator") return;
-  const claimed = fields.findIndex((field) => field.provenance.origin === "operator");
-  if (claimed >= 0) {
-    throw new ValidationError([
-      { path: `fields.${claimed}.provenance.origin`, message: "Only an operator can record operator-entered values" },
-    ]);
-  }
-}
-
-function parseFields(ctx: TenantContext, fields: unknown, required: string[]): SourcedField[] {
-  const parsed = fieldsSchema.safeParse(fields);
-  if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error, "fields"));
-  assertProvenanceAllowed(ctx, parsed.data);
-  const missing = required.filter((name) => fieldValue(parsed.data, name) === undefined);
-  if (missing.length > 0) {
-    throw new ValidationError(
-      missing.map((name) => ({ path: `fields.${name}`, message: "This field needs a sourced, non-blank text value" })),
-    );
-  }
-  return parsed.data;
-}
-
-function fieldValue(fields: SourcedField[], name: string): string | undefined {
-  const value = fields.filter((field) => field.field === name).at(-1)?.value;
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-async function insertProvenance(
-  tx: Queryable,
-  ctx: TenantContext,
-  entityType: EntityType,
-  entityId: string,
-  fields: SourcedField[],
-): Promise<void> {
-  assertProvenanceAllowed(ctx, fields);
-  await tx.insert(fieldProvenance).values(
-    fields.map((field) => {
-      const p = field.provenance;
-      return {
-        tenantId: ctx.tenantId,
-        entityType,
-        entityId,
-        field: field.field,
-        value: (field.value ?? null) as unknown,
-        origin: p.origin,
-        sourceUrl: p.origin === "external" ? p.sourceUrl : null,
-        retrievedAt: p.origin === "external" ? p.retrievedAt : null,
-        snapshotHash: p.origin === "external" ? p.snapshotHash : null,
-        sources: p.origin === "model" ? p.sources : null,
-        confidence: p.origin === "model" ? p.confidence.toFixed(3) : null,
-        extractorVersion: p.origin === "model" ? p.extractorVersion : null,
-        createdBy: createdBy(ctx),
-      };
-    }),
-  );
-}
-
-export async function listProvenance(db: Queryable, ctx: TenantContext, entityType: EntityType, entityId: string) {
+export async function listProvenance(db: Queryable, ctx: TenantContext, entityType: ProvenanceSubject, entityId: string) {
   requireTenant(ctx, "listProvenance");
   return db
     .select()
@@ -122,7 +71,11 @@ interface OrganizationIdentity {
 type IdentityKeys = Pick<OrganizationIdentity, "normalizedDomain" | "registryId" | "placeId">;
 
 function identityKeys(fields: SourcedField[]): IdentityKeys {
-  const domainInput = fieldValue(fields, "domain") ?? fieldValue(fields, "website");
+  // An email address says where mail is hosted, not which business it is: two businesses on one mail
+  // provider would merge. It stays as a sourced value and is never a merge key, and it does not hide a
+  // website given beside it.
+  const isEmail = (value: string) => value.includes("@") && !value.includes("/");
+  const domainInput = [fieldValue(fields, "domain"), fieldValue(fields, "website")].find((value) => value !== undefined && !isEmail(value));
   const domain = domainInput ? normalizeDomain(domainInput) : null;
   if (domainInput && !domain) {
     throw new ValidationError([{ path: "fields.domain", message: "Not a domain or website address" }]);
@@ -138,6 +91,18 @@ function organizationIdentity(fields: SourcedField[]): OrganizationIdentity {
   return { name, normalizedName: normalizeOrganizationName(name), ...identityKeys(fields) };
 }
 
+const locationSchema = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).strict();
+
+/** The address and map point among the sourced fields, when given. */
+function organizationPlace(fields: SourcedField[]): { address?: string; location?: GeoPoint } {
+  const address = fieldValue(fields, "address");
+  const raw = fields.filter((field) => field.field === "location").at(-1)?.value;
+  if (raw === undefined) return { address };
+  const location = locationSchema.safeParse(raw);
+  if (!location.success) throw new ValidationError(toFieldErrors(location.error, "fields.location"));
+  return { address, location: location.data };
+}
+
 async function lockOrganizations(tx: Transaction, tenantId: string) {
   // One writer at a time per tenant for organization identity, so two sources cannot both create the same company.
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`organizations:${tenantId}`}))`);
@@ -146,15 +111,18 @@ async function lockOrganizations(tx: Transaction, tenantId: string) {
 /**
  * Write an organization from one source. Merges deterministically on normalized domain, registry
  * ID, or place ID; a name-only or conflicting match goes to the review queue instead of guessing.
+ * With an `entityType`, fields named `attributes.<key>` are checked against the tenant's active type.
  */
 export async function writeOrganization(
   db: Database,
   ctx: TenantContext,
-  input: { fields: unknown },
+  input: { entityType?: string; fields: unknown },
+  registry: EntityTypeRegistry = entityTypeRegistry,
 ): Promise<OrganizationWriteResult> {
   requireTenant(ctx, "writeOrganization");
   const fields = parseFields(ctx, input.fields, ["name"]);
   const identity = organizationIdentity(fields);
+  const place = organizationPlace(fields);
   return db.transaction(async (tx) => {
     await lockOrganizations(tx, ctx.tenantId);
     const keyMatches: SQL[] = [];
@@ -174,25 +142,37 @@ export async function writeOrganization(
         (identity.registryId && row.registryId && row.registryId !== identity.registryId) ||
         (identity.placeId && row.placeId && row.placeId !== identity.placeId),
     );
-    if (byKey.length === 1 && conflicting.length === 0) {
+    // A candidate seen under a type the stored one inherits from is the same record seen less precisely, and
+    // merges. Any other difference in type, a more specific one included, is for an operator to decide.
+    let otherType = false;
+    for (const row of byKey) {
+      if (!input.entityType || !row.entityType || row.entityType === input.entityType) continue;
+      if ((await typeRelation(tx, ctx, row.entityType, input.entityType, registry)) !== "more_general") otherType = true;
+    }
+    if (byKey.length === 1 && conflicting.length === 0 && !otherType) {
       const target = byKey[0]!;
+      const typed = await applyEntityType(tx, ctx, "organization", target, { entityType: input.entityType, fields, overwrite: false }, registry);
       await tx
         .update(organizations)
         .set({
           normalizedDomain: target.normalizedDomain ?? identity.normalizedDomain,
           registryId: target.registryId ?? identity.registryId,
           placeId: target.placeId ?? identity.placeId,
+          address: target.address ?? place.address ?? null,
+          location: target.location ?? place.location ?? null,
+          ...typed,
           updatedAt: sql`now()`,
           version: sql`${organizations.version} + 1`,
         })
         .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, target.id)));
       await insertProvenance(tx, ctx, "organization", target.id, fields);
+      await mapRolesOfNewType(tx, ctx, target, typed.entityType, registry);
       await recordEvent(tx, ctx, { type: "organization.merged", subjectType: "organization", subjectId: target.id });
       return { outcome: "merged", organizationId: target.id };
     }
 
     let matchedIds = byKey.map((row) => row.id);
-    let reason = "conflicting_identity_keys";
+    let reason = conflicting.length === 0 && otherType ? "conflicting_entity_type" : "conflicting_identity_keys";
     if (byKey.length === 0) {
       const byName = await tx
         .select({ id: organizations.id })
@@ -208,7 +188,7 @@ export async function writeOrganization(
           tenantId: ctx.tenantId,
           entityType: "organization",
           reason,
-          candidate: { fields },
+          candidate: { fields, ...(input.entityType ? { entityType: input.entityType } : {}) },
           matchedIds,
           createdBy: createdBy(ctx),
         })
@@ -222,14 +202,42 @@ export async function writeOrganization(
       return { outcome: "review", reviewItemId: item!.id, matchedIds };
     }
 
-    const [created] = await tx
-      .insert(organizations)
-      .values({ tenantId: ctx.tenantId, ...identity, createdBy: createdBy(ctx) })
-      .returning({ id: organizations.id });
-    await insertProvenance(tx, ctx, "organization", created!.id, fields);
-    await recordEvent(tx, ctx, { type: "organization.created", subjectType: "organization", subjectId: created!.id });
-    return { outcome: "created", organizationId: created!.id };
+    const organizationId = await insertOrganization(tx, ctx, identity, input.entityType, fields, registry);
+    await recordEvent(tx, ctx, { type: "organization.created", subjectType: "organization", subjectId: organizationId });
+    return { outcome: "created", organizationId };
   });
+}
+
+async function insertOrganization(
+  tx: Transaction,
+  ctx: TenantContext,
+  identity: OrganizationIdentity,
+  entityType: string | undefined,
+  fields: SourcedField[],
+  registry: EntityTypeRegistry,
+): Promise<string> {
+  const typed = await applyEntityType(tx, ctx, "organization", UNTYPED, { entityType, fields, overwrite: true }, registry);
+  const [created] = await tx
+    .insert(organizations)
+    .values({ tenantId: ctx.tenantId, ...identity, ...organizationPlace(fields), ...typed, createdBy: createdBy(ctx) })
+    .returning({ id: organizations.id });
+  await insertProvenance(tx, ctx, "organization", created!.id, fields);
+  return created!.id;
+}
+
+const UNTYPED = { entityType: null, attributes: {} };
+
+/** When an organization gets its type, titles already stored for it can be read through that type's roles. */
+async function mapRolesOfNewType(
+  tx: Transaction,
+  ctx: TenantContext,
+  before: Pick<OrganizationRow, "id" | "entityType">,
+  entityType: string | null,
+  registry: EntityTypeRegistry,
+): Promise<void> {
+  if (!entityType || before.entityType === entityType) return;
+  const type = await getEntityType(tx, ctx, entityType, registry);
+  if (type) await remapRoles(tx, ctx, type, before.id);
 }
 
 export async function getOrganization(db: Queryable, ctx: TenantContext, id: string): Promise<OrganizationRow> {
@@ -251,19 +259,28 @@ export async function listOrganizations(db: Queryable, ctx: TenantContext, limit
     .limit(Math.min(limit, 500));
 }
 
-/** Add sourced field values to an existing organization; a sourced `name` also renames it. */
+/** Add sourced field values to an existing organization. A sourced name, address, location, or attribute replaces the stored one. */
 export async function addOrganizationFields(
   db: Database,
   ctx: TenantContext,
   id: string,
-  input: { fields: unknown; expectedVersion?: number },
+  input: { entityType?: string; fields: unknown; expectedVersion?: number },
+  registry: EntityTypeRegistry = entityTypeRegistry,
 ): Promise<OrganizationRow> {
   requireTenant(ctx, "addOrganizationFields");
   id = canonicalId(id);
   const fields = parseFields(ctx, input.fields, []);
+  const place = organizationPlace(fields);
   await getOrganization(db, ctx, id);
   return db.transaction(async (tx) => {
     await lockOrganizations(tx, ctx.tenantId);
+    const [current] = await tx
+      .select()
+      .from(organizations)
+      .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, id)));
+    // An operator may move a record to a type that inherits from its own; an agent's edit may not.
+    const specialize = ctx.actor.kind === "operator";
+    const typed = await applyEntityType(tx, ctx, "organization", current!, { entityType: input.entityType, fields, overwrite: true, specialize }, registry);
     const name = fieldValue(fields, "name");
     const conditions = [eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, id)];
     if (input.expectedVersion !== undefined) conditions.push(eq(organizations.version, input.expectedVersion));
@@ -271,6 +288,9 @@ export async function addOrganizationFields(
       .update(organizations)
       .set({
         ...(name ? { name, normalizedName: normalizeOrganizationName(name) } : {}),
+        ...(place.address ? { address: place.address } : {}),
+        ...(place.location ? { location: place.location } : {}),
+        ...typed,
         updatedAt: sql`now()`,
         version: sql`${organizations.version} + 1`,
       })
@@ -280,6 +300,7 @@ export async function addOrganizationFields(
     // A newly sourced domain, registry ID, or place ID becomes a merge key, as in writeOrganization.
     const promoted = await promoteIdentityKeys(tx, ctx, id, identityKeys(fields));
     await insertProvenance(tx, ctx, "organization", id, fields);
+    await mapRolesOfNewType(tx, ctx, current!, typed.entityType, registry);
     await recordEvent(tx, ctx, { type: "organization.updated", subjectType: "organization", subjectId: id });
     return promoted ?? row;
   });
@@ -304,18 +325,23 @@ export async function resolveOrganizationReview(
   ctx: TenantContext,
   itemId: string,
   decision: { action: "merge"; organizationId: string } | { action: "create" } | { action: "reject" },
+  registry: EntityTypeRegistry = entityTypeRegistry,
 ): Promise<ReviewItemRow> {
   requireTenant(ctx, "resolveOrganizationReview");
+  // Whether two records are one organization is for a person to decide, and a merge cannot be undone.
+  requireOperatorActor(ctx, "resolve a queued match");
   if (decision.action === "merge") decision = { ...decision, organizationId: canonicalId(decision.organizationId, "organizationId") };
   const [item] = await db
     .select()
     .from(entityReviewItems)
     .where(and(eq(entityReviewItems.tenantId, ctx.tenantId), eq(entityReviewItems.id, itemId)));
   if (!item) return refuse(db, ctx, "entity_review_item", itemId, "resolveOrganizationReview");
+  if (item.entityType !== "organization") throw new ValidationError([{ path: "itemId", message: "This item is about a person" }]);
   if (decision.action === "merge" && !item.matchedIds.includes(decision.organizationId)) {
     throw new ValidationError([{ path: "organizationId", message: "Merge only into one of the matched organizations" }]);
   }
-  const fields = parseFields(ctx, reviveDates((item.candidate as { fields: unknown }).fields), ["name"]);
+  const candidate = item.candidate as { fields: unknown; entityType?: string };
+  const fields = parseFields(ctx, reviveDates(candidate.fields), ["name"]);
   return db.transaction(async (tx) => {
     await lockOrganizations(tx, ctx.tenantId);
     // Re-read under the lock, so two operators cannot both resolve the same item.
@@ -329,21 +355,17 @@ export async function resolveOrganizationReview(
     if (decision.action === "merge") {
       organizationId = decision.organizationId;
       await promoteIdentityKeys(tx, ctx, organizationId, organizationIdentity(fields));
+      await fillOrganization(tx, ctx, organizationId, candidate.entityType, fields, registry);
       await insertProvenance(tx, ctx, "organization", organizationId, fields);
     } else if (decision.action === "create") {
       const identity = organizationIdentity(fields);
       await assertIdentityKeysFree(tx, ctx, identity);
-      const [created] = await tx
-        .insert(organizations)
-        .values({ tenantId: ctx.tenantId, ...identity, createdBy: createdBy(ctx) })
-        .returning({ id: organizations.id });
-      organizationId = created!.id;
-      await insertProvenance(tx, ctx, "organization", organizationId, fields);
+      organizationId = await insertOrganization(tx, ctx, identity, candidate.entityType, fields, registry);
     }
     const status = decision.action === "merge" ? "merged" : decision.action === "create" ? "created" : "rejected";
     const [updated] = await tx
       .update(entityReviewItems)
-      .set({ status, resolvedBy: createdBy(ctx), resolvedAt: sql`now()` })
+      .set({ status, resolvedEntityId: organizationId ?? null, resolvedBy: createdBy(ctx), resolvedAt: sql`now()` })
       .where(and(eq(entityReviewItems.tenantId, ctx.tenantId), eq(entityReviewItems.id, itemId)))
       .returning();
     await recordEvent(tx, ctx, {
@@ -356,10 +378,48 @@ export async function resolveOrganizationReview(
   });
 }
 
-/**
- * Fill an organization's missing identity keys from a merged candidate, as the automatic merge does.
- * Existing keys are kept. A key that another organization in the tenant already holds is a conflict.
- */
+/** Fill an organization's empty place, type, and attributes from a merged candidate. Stored values are kept. */
+async function fillOrganization(
+  tx: Transaction,
+  ctx: TenantContext,
+  organizationId: string,
+  entityType: string | undefined,
+  fields: SourcedField[],
+  registry: EntityTypeRegistry,
+): Promise<void> {
+  const [target] = await tx
+    .select()
+    .from(organizations)
+    .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, organizationId)));
+  const place = organizationPlace(fields);
+  // The operator merged a candidate of another type. If its type inherits from the stored one (a venue, for a
+  // stored business), the record moves to it and must fit it. A more general type leaves the stored one in place.
+  // An unrelated type also leaves it, and the candidate's attributes, which belong to the other type, are kept
+  // as provenance only.
+  const relation = entityType && target!.entityType ? await typeRelation(tx, ctx, target!.entityType, entityType, registry) : "same";
+  // A type the tenant has not approved cannot be placed: it may be a subtype of the stored one, which would move
+  // the record. The merge is refused and the item stays open until the type is approved or the item rejected.
+  if (relation === "unrelated" && !(await getEntityType(tx, ctx, entityType!, registry))) {
+    throw new ValidationError([{ path: "entityType", message: `This tenant has no approved entity type for ${entityType}` }]);
+  }
+  const typed =
+    relation === "unrelated"
+      ? { entityType: target!.entityType, attributes: target!.attributes }
+      : await applyEntityType(tx, ctx, "organization", target!, { entityType, fields, overwrite: false, specialize: true }, registry);
+  await tx
+    .update(organizations)
+    // The version moves even when no identity key was added, so an edit based on the earlier values is refused.
+    .set({
+      address: target!.address ?? place.address ?? null,
+      location: target!.location ?? place.location ?? null,
+      ...typed,
+      updatedAt: sql`now()`,
+      version: sql`${organizations.version} + 1`,
+    })
+    .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, organizationId)));
+  await mapRolesOfNewType(tx, ctx, target!, typed.entityType, registry);
+}
+
 /** Refuse identity keys that another organization in the tenant already holds. */
 async function assertIdentityKeysFree(tx: Transaction, ctx: TenantContext, identity: IdentityKeys, exceptId?: string) {
   const keys = [
@@ -381,6 +441,10 @@ async function assertIdentityKeysFree(tx: Transaction, ctx: TenantContext, ident
   }
 }
 
+/**
+ * Fill an organization's missing identity keys from a merged candidate, as the automatic merge does.
+ * Existing keys are kept. A key that another organization in the tenant already holds is a conflict.
+ */
 async function promoteIdentityKeys(
   tx: Transaction,
   ctx: TenantContext,
@@ -410,22 +474,19 @@ async function promoteIdentityKeys(
   return row!;
 }
 
-/** JSON columns hold dates as ISO strings; turn provenance timestamps back into dates before validation. */
-function reviveDates(fields: unknown): unknown {
-  if (!Array.isArray(fields)) return fields;
-  return fields.map((field) => {
-    const provenance = (field as { provenance?: Record<string, unknown> }).provenance;
-    if (provenance && typeof provenance.retrievedAt === "string") {
-      return { ...field, provenance: { ...provenance, retrievedAt: new Date(provenance.retrievedAt) } };
-    }
-    return field;
-  });
-}
-
 // ---------------------------------------------------------------- people
 
 export type PersonRow = typeof people.$inferSelect;
 
+/** Name columns for a person row: the name as found and its matching keys. */
+export function personNames(fullName: string) {
+  return { fullName, normalizedName: normalizePersonName(fullName), matchKey: personMatchKey(fullName) };
+}
+
+/**
+ * Insert a person without looking for an existing one. Discovery uses `writePerson`, which does. The one
+ * comparison made here is with people who were erased: a name that may be theirs is refused.
+ */
 export async function createPerson(
   db: Database,
   ctx: TenantContext,
@@ -433,14 +494,25 @@ export async function createPerson(
 ): Promise<PersonRow> {
   requireTenant(ctx, "createPerson");
   const fields = parseFields(ctx, input.fields, ["fullName"]);
-  if (input.organizationId) await getOrganization(db, ctx, input.organizationId);
+  // One spelling of the id: the erased-person markers are hashes over it, and Postgres reads other spellings as the same row.
+  const organizationId = input.organizationId === undefined ? null : canonicalId(input.organizationId, "organizationId");
+  if (organizationId) await getOrganization(db, ctx, organizationId);
+  const markerKey = await verifiedErasureKey(db);
   return db.transaction(async (tx) => {
+    await lockPeople(tx, ctx.tenantId);
+    // This write compares the person with nobody and has no question to ask, so a name that may be an erased
+    // person's is refused, whoever asks. `writePerson` takes the same candidate and puts it to an operator.
+    if (await namedLikeErased(tx, ctx, markerKey, fieldValue(fields, "fullName")!, organizationId)) {
+      throw new ValidationError([
+        { path: "fields.fullName", message: "Someone of this name was erased here. Use writePerson, which asks an operator whether this is the same person" },
+      ]);
+    }
     const [row] = await tx
       .insert(people)
       .values({
         tenantId: ctx.tenantId,
-        organizationId: input.organizationId ?? null,
-        fullName: fieldValue(fields, "fullName")!,
+        organizationId,
+        ...personNames(fieldValue(fields, "fullName")!),
         roleTitle: fieldValue(fields, "roleTitle") ?? null,
         createdBy: createdBy(ctx),
       })
@@ -483,21 +555,13 @@ export const contactPointInputSchema = z
     path: ["organizationId"],
   });
 
-/**
- * Record a contact point. The same value on the same channel resolves to the existing point and
- * adds this source's provenance; how it was obtained and what it permits are kept from the first write.
- */
-export async function writeContactPoint(
-  db: Database,
-  ctx: TenantContext,
-  input: z.input<typeof contactPointInputSchema>,
-): Promise<{ contactPoint: ContactPointRow; created: boolean }> {
-  requireTenant(ctx, "writeContactPoint");
+export type ContactPointInput = z.input<typeof contactPointInputSchema>;
+
+/** Validate a contact point and read the key that identifies its destination. */
+export function parseContactPoint(input: ContactPointInput, path = "") {
   const parsed = contactPointInputSchema.safeParse(input);
-  if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error));
+  if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error, path));
   const value = parsed.data;
-  if (value.organizationId) await getOrganization(db, ctx, value.organizationId);
-  if (value.personId) await getPerson(db, ctx, value.personId);
   const normalizedValue = normalizeContactValue(value.channel, value.value, { region: value.region });
   // Values like "unknown" for a phone would all collapse to one key and share consent history.
   if (!normalizedValue || !/[\p{L}\p{N}]/u.test(normalizedValue)) {
@@ -505,47 +569,157 @@ export async function writeContactPoint(
       value.channel === "phone" && !value.region && !value.value.trim().startsWith("+")
         ? "; give a country code or a region"
         : "";
-    throw new ValidationError([{ path: "value", message: `That is not a usable ${value.channel} value${hint}` }]);
+    throw new ValidationError([
+      { path: [path, "value"].filter(Boolean).join("."), message: `That is not a usable ${value.channel} value${hint}` },
+    ]);
   }
-  const sourced: SourcedField[] = [{ field: "value", value: value.value, provenance: value.provenance }];
-  return db.transaction(async (tx) => {
-    const inserted = await tx
-      .insert(contactPoints)
-      .values({
-        tenantId: ctx.tenantId,
-        organizationId: value.organizationId ?? null,
-        personId: value.personId ?? null,
-        channel: value.channel,
-        value: value.value,
-        normalizedValue,
-        obtainedVia: value.obtainedVia,
-        permittedUses: value.permittedUses,
-        createdBy: createdBy(ctx),
-      })
-      .onConflictDoNothing({ target: [contactPoints.tenantId, contactPoints.channel, contactPoints.normalizedValue] })
-      .returning();
-    const created = inserted.length > 0;
-    const [row] = created
-      ? inserted
-      : await tx
-          .select()
-          .from(contactPoints)
-          .where(
-            and(
-              eq(contactPoints.tenantId, ctx.tenantId),
-              eq(contactPoints.channel, value.channel),
-              eq(contactPoints.normalizedValue, normalizedValue),
-            ),
-          );
-    await insertProvenance(tx, ctx, "contact_point", row!.id, sourced);
-    await recordEvent(tx, ctx, {
-      type: created ? "contact_point.created" : "contact_point.resourced",
-      subjectType: "contact_point",
-      subjectId: row!.id,
-      payload: { channel: value.channel, obtainedVia: value.obtainedVia },
-    });
-    return { contactPoint: row!, created };
+  return { ...value, normalizedValue };
+}
+
+/**
+ * An address only one person reads. A phone, a postal address, or a mailbox a team shares ("office@") proves
+ * nothing on its own, since colleagues share those.
+ */
+export const isOwnAddress = (point: { channel: string; normalizedValue: string }) =>
+  point.channel === "social" || (point.channel === "email" && !isSharedMailbox(point.normalizedValue));
+
+/** The field a person's sources name an address under when the address is stored on an organization, not on them. */
+export const LISTED_ADDRESS = "listedAddress";
+export const listedAddress = (point: { channel: string; normalizedValue: string }) => `${point.channel}:${point.normalizedValue}`;
+
+/**
+ * Record a contact point. The same value on the same channel resolves to the existing point and
+ * adds this source's provenance; how it was obtained and what it permits are kept from the first write.
+ * A value whose person was erased is returned as it stands, with nothing stored about the new source.
+ */
+export async function writeContactPoint(
+  db: Database,
+  ctx: TenantContext,
+  input: ContactPointInput,
+): Promise<{ contactPoint: ContactPointRow; created: boolean }> {
+  requireTenant(ctx, "writeContactPoint");
+  const value = parseContactPoint(input);
+  if (value.organizationId) await getOrganization(db, ctx, value.organizationId);
+  if (value.personId) await getPerson(db, ctx, value.personId);
+  return db.transaction((tx) => insertContactPoint(tx, ctx, value));
+}
+
+/** The write itself, for callers that already hold a transaction and have checked the owner. */
+export async function insertContactPoint(
+  tx: Transaction,
+  ctx: TenantContext,
+  value: ReturnType<typeof parseContactPoint>,
+): Promise<{ contactPoint: ContactPointRow; created: boolean }> {
+  const inserted = await tx
+    .insert(contactPoints)
+    .values({
+      tenantId: ctx.tenantId,
+      organizationId: value.organizationId ?? null,
+      personId: value.personId ?? null,
+      channel: value.channel,
+      value: value.value,
+      normalizedValue: value.normalizedValue,
+      obtainedVia: value.obtainedVia,
+      permittedUses: value.permittedUses,
+      createdBy: createdBy(ctx),
+    })
+    .onConflictDoNothing({ target: [contactPoints.tenantId, contactPoints.channel, contactPoints.normalizedValue] })
+    .returning();
+  const created = inserted.length > 0;
+  const [row] = created
+    ? inserted
+    : await tx
+        .select()
+        .from(contactPoints)
+        .where(
+          and(
+            eq(contactPoints.tenantId, ctx.tenantId),
+            eq(contactPoints.channel, value.channel),
+            eq(contactPoints.normalizedValue, value.normalizedValue),
+          ),
+        )
+        // Held until the provenance row is in, so an erasure cannot run between the two.
+        .for("share");
+  if (row!.erasedAt) return { contactPoint: row!, created: false };
+  await insertProvenance(tx, ctx, "contact_point", row!.id, [{ field: "value", value: value.value, provenance: value.provenance }]);
+  // An address only one person reads may have been stored on the organization first, from a contact page. It
+  // stays the organization's, since a small business lists one mailbox on every staff card, and the person's
+  // own sources say they were listed with it. Their erasure takes it when nobody else was (`erasePerson`).
+  if (value.personId && !row!.personId && isOwnAddress(value)) {
+    // The person's row is held while this is written. Their erasure takes that row first, so it either waits
+    // and removes this with the rest of their sources, or has finished, and then nothing is written about them.
+    const [person] = await tx
+      .select({ id: people.id })
+      .from(people)
+      .where(and(eq(people.tenantId, ctx.tenantId), eq(people.id, value.personId)))
+      .for("key share");
+    if (person) {
+      await insertProvenance(tx, ctx, "person", person.id, [{ field: LISTED_ADDRESS, value: listedAddress(value), provenance: value.provenance }]);
+    }
+  }
+  await recordEvent(tx, ctx, {
+    type: created ? "contact_point.created" : "contact_point.resourced",
+    subjectType: "contact_point",
+    subjectId: row!.id,
+    payload: { channel: value.channel, obtainedVia: value.obtainedVia },
   });
+  return { contactPoint: row!, created };
+}
+
+export const deliverabilityCheckSchema = z
+  .object({
+    status: z.enum(deliverabilityStatuses).exclude(["unverified"]),
+    checkedAt: z.date(),
+    /** What produced the answer, such as a verification vendor or `gateway` for a bounce. */
+    verifier: z.string().min(1).max(100),
+  })
+  .strict();
+
+/** Record a deliverability check or a bounce. Consent and suppression are separate and unchanged. */
+export async function recordDeliverability(
+  db: Database,
+  ctx: TenantContext,
+  contactPointId: string,
+  input: z.input<typeof deliverabilityCheckSchema>,
+): Promise<ContactPointRow> {
+  requireTenant(ctx, "recordDeliverability");
+  const parsed = deliverabilityCheckSchema.safeParse(input);
+  if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error));
+  refuseFutureTime(parsed.data.checkedAt, "checkedAt");
+  await getContactPoint(db, ctx, contactPointId);
+  return db.transaction((tx) => applyDeliverability(tx, ctx, contactPointId, parsed.data));
+}
+
+export async function applyDeliverability(
+  tx: Transaction,
+  ctx: TenantContext,
+  contactPointId: string,
+  check: z.output<typeof deliverabilityCheckSchema>,
+): Promise<ContactPointRow> {
+  const where = and(eq(contactPoints.tenantId, ctx.tenantId), eq(contactPoints.id, contactPointId));
+  const [current] = await tx.select().from(contactPoints).where(where).for("update");
+  // An erased address keeps only its channel and value, so a late check or bounce records nothing on it.
+  if (current!.erasedAt) return current!;
+  const before = { status: current!.deliverability, checkedAt: current!.deliverabilityCheckedAt };
+  const next = nextDeliverability(before, check);
+  if (next === before) return current!;
+  const [row] = await tx
+    .update(contactPoints)
+    .set({
+      deliverability: next.status,
+      deliverabilityCheckedAt: next.checkedAt,
+      deliverabilityVerifier: check.verifier,
+      version: sql`${contactPoints.version} + 1`,
+    })
+    .where(where)
+    .returning();
+  await recordEvent(tx, ctx, {
+    type: "contact_point.verified",
+    subjectType: "contact_point",
+    subjectId: contactPointId,
+    payload: { from: before.status, to: next.status, verifier: check.verifier },
+  });
+  return row!;
 }
 
 export async function getContactPoint(db: Queryable, ctx: TenantContext, id: string): Promise<ContactPointRow> {
@@ -564,9 +738,19 @@ export type LeadRow = typeof leads.$inferSelect;
 export async function createLead(
   db: Database,
   ctx: TenantContext,
-  input: { audienceSpecId: string; organizationId?: string; personId?: string; nextAction?: string },
+  input: {
+    audienceSpecId: string;
+    organizationId?: string;
+    personId?: string;
+    nextAction?: string;
+    entityType?: string;
+    /** Sourced fields named `attributes.<key>`, for a lead with an entity type. */
+    fields?: unknown;
+  },
+  registry: EntityTypeRegistry = entityTypeRegistry,
 ): Promise<LeadRow> {
   requireTenant(ctx, "createLead");
+  const fields = input.fields === undefined ? [] : parseFields(ctx, input.fields, []);
   if (!input.organizationId && !input.personId) {
     throw new ValidationError([{ path: "organizationId", message: "A lead is for an organization or a person" }]);
   }
@@ -581,9 +765,11 @@ export async function createLead(
   if (input.organizationId) await getOrganization(db, ctx, input.organizationId);
   if (input.personId) await getPerson(db, ctx, input.personId);
   return db.transaction(async (tx) => {
+    const typed = await applyEntityType(tx, ctx, "lead", UNTYPED, { entityType: input.entityType, fields, overwrite: true }, registry);
     const [row] = await tx
       .insert(leads)
       .values({
+        ...typed,
         tenantId: ctx.tenantId,
         audienceSpecId: input.audienceSpecId,
         organizationId: input.organizationId ?? null,
@@ -592,6 +778,7 @@ export async function createLead(
         createdBy: createdBy(ctx),
       })
       .returning();
+    if (fields.length > 0) await insertProvenance(tx, ctx, "lead", row!.id, fields);
     await recordEvent(tx, ctx, { type: "lead.created", subjectType: "lead", subjectId: row!.id });
     return row!;
   });

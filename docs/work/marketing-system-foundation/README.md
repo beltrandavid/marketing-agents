@@ -24,11 +24,16 @@ delivery_groups:
     repository: videofactsai/marketing-agents
     depends_on: [PG-01]
     rationale: Demanding slice. Tenancy, shared contracts, the entity store, the consent ledger, the event log, cost metering, and the operator console ship together because none is usable alone. Read tenant isolation, the append-only ledgers, and the contract schemas first.
+  - id: PG-08
+    title: Entity types, account maps, and cost stops
+    repository: videofactsai/marketing-agents
+    depends_on: [PG-02]
+    rationale: Demanding slice, split from PG-03 on 2026-12-23. The schema discovery writes into, the one path that can erase from the append-only ledgers, and the stops that must hold before any paid call are hard to reverse and everything in PG-03 depends on them, so they are reviewed on their own. Read migration 0006 (the ledger exception and erase_person) first, then cost settlement and the tool stop, the person matching rules, and the layer resolution and upgrade rules.
   - id: PG-03
     title: Prospect discovery end to end
     repository: videofactsai/marketing-agents
-    depends_on: [PG-02]
-    rationale: Demanding slice. Sources, crawler, research loop, scorer, evidence review, and export form one working capability on two unrelated tenants, with the entity types and account maps that discovery writes into. Read the source registry's lawful-use rules, the layer resolution rules, the model-output validation, and the scorer first.
+    depends_on: [PG-02, PG-08]
+    rationale: Demanding slice. Sources, crawler, research loop, scorer, evidence review, and export form one working capability on two unrelated tenants, writing into the entity types and account maps from PG-08. Read the source registry's lawful-use rules, the model-output validation, and the scorer first.
   - id: PG-04
     title: Onboarding, gateway, and approvals
     repository: videofactsai/marketing-agents

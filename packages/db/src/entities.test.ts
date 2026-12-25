@@ -14,7 +14,7 @@ import {
   writeOrganization,
 } from "./repositories/entities";
 import { checkContact, recordConsent, recordSuppression } from "./repositories/consent";
-import { externalSource, makeTenant, openTestDatabase } from "./testing";
+import { asOperator, externalSource, makeTenant, openTestDatabase } from "./testing";
 import type { TenantContext } from "./tenant-context";
 
 let handle: DatabaseHandle;
@@ -41,6 +41,18 @@ async function harborTenant(): Promise<{ ctx: TenantContext }> {
 }
 
 describe("msf WI-03-T03: duplicate organizations merge and keep both sources", () => {
+
+  it("takes the website as the merge key when the domain field holds an email address", async () => {
+    const ctx = await makeTenant(handle);
+    const first = await writeOrganization(handle.db, ctx, {
+      fields: sourced("https://directory.example/cedar", { name: "Cedar Hall", domain: "info@cedarhall.example", website: "https://www.cedarhall.example/" }),
+    });
+    const second = await writeOrganization(handle.db, ctx, {
+      fields: sourced("https://www.cedarhall.example/about", { name: "Cedar Hall Events", website: "https://cedarhall.example/about" }),
+    });
+    expect(first.outcome).toBe("created");
+    expect(second).toEqual({ outcome: "merged", organizationId: (first as { organizationId: string }).organizationId });
+  });
 
   it("merges the same domain from two sources into one organization with both provenance entries", async () => {
     const ctx = await makeTenant(handle);
@@ -77,13 +89,15 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
 
     // The operator merges it; the candidate's source is kept, not discarded.
     const target = (await listOrganizations(handle.db, ctx))[0]!;
-    await resolveOrganizationReview(handle.db, ctx, item!.id, { action: "merge", organizationId: target.id });
+    await resolveOrganizationReview(handle.db, asOperator(ctx), item!.id, { action: "merge", organizationId: target.id });
     const provenance = await listProvenance(handle.db, ctx, "organization", target.id);
     expect(provenance.map((row) => row.sourceUrl)).toContain("https://reviews.example/harbor-venue");
     expect(await listOpenReviewItems(handle.db, ctx)).toHaveLength(0);
+    // The merge moves the version even though it added no identity key, so an edit based on the old one is stale.
+    expect((await listOrganizations(handle.db, ctx))[0]!.version).toBe(target.version + 1);
     // A second operator acting on the same item afterwards is refused rather than merging twice.
     await expect(
-      resolveOrganizationReview(handle.db, ctx, item!.id, { action: "merge", organizationId: target.id }),
+      resolveOrganizationReview(handle.db, asOperator(ctx), item!.id, { action: "merge", organizationId: target.id }),
     ).rejects.toBeInstanceOf(VersionConflictError);
   });
 
@@ -101,7 +115,7 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
     });
     expect(conflict.outcome).toBe("review");
     const [item] = await listOpenReviewItems(handle.db, tenant);
-    await expect(resolveOrganizationReview(handle.db, tenant, item!.id, { action: "create" })).rejects.toBeInstanceOf(ValidationError);
+    await expect(resolveOrganizationReview(handle.db, asOperator(tenant), item!.id, { action: "create" })).rejects.toBeInstanceOf(ValidationError);
   });
 
   it("refuses to merge a candidate whose key belongs to another organization", async () => {
@@ -117,8 +131,27 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
     if (a.outcome !== "created") throw new Error("setup");
     const [item] = await listOpenReviewItems(handle.db, tenant);
     await expect(
-      resolveOrganizationReview(handle.db, tenant, item!.id, { action: "merge", organizationId: a.organizationId }),
+      resolveOrganizationReview(handle.db, asOperator(tenant), item!.id, { action: "merge", organizationId: a.organizationId }),
     ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("keeps a new name, and a registry ID a merge adds, on a record that has no entity type", async () => {
+    const tenant = await makeTenant(handle);
+    const created = await writeOrganization(handle.db, tenant, { fields: sourced("https://oldmill.example/", { name: "Old Mill", domain: "oldmill.example" }) });
+    if (created.outcome !== "created") throw new Error("setup");
+    // An edit that touches no attribute still changes the columns it names.
+    const renamed = await addOrganizationFields(handle.db, tenant, created.organizationId, {
+      fields: sourced("https://oldmill.example/about", { name: "Old Mill Estate", address: "9 Mill Lane" }),
+    });
+    expect(renamed).toMatchObject({ name: "Old Mill Estate", normalizedName: "old mill estate", address: "9 Mill Lane", version: 2 });
+    // A later sighting by domain adds the registry ID, which then matches on its own.
+    const merged = await writeOrganization(handle.db, tenant, {
+      fields: sourced("https://registry.example/7781", { name: "Old Mill Estate LLC", domain: "oldmill.example", registryId: "CA-7781" }),
+    });
+    expect(merged).toEqual({ outcome: "merged", organizationId: created.organizationId });
+    expect(await getOrganization(handle.db, tenant, created.organizationId)).toMatchObject({ name: "Old Mill Estate", registryId: "CA-7781", version: 3 });
+    const byRegistry = await writeOrganization(handle.db, tenant, { fields: sourced("https://registry.example/7781", { name: "OME Holdings", registryId: "CA-7781" }) });
+    expect(byRegistry).toEqual({ outcome: "merged", organizationId: created.organizationId });
   });
 
   it("promotes a newly sourced domain to a merge key", async () => {
@@ -201,7 +234,7 @@ describe("msf WI-03-T03: duplicate organizations merge and keep both sources", (
     await expect(write("email", "not an address")).rejects.toBeInstanceOf(ValidationError);
 
     const pointId = first.contactPoint.id;
-    await recordConsent(handle.db, ctx, pointId, {
+    await recordConsent(handle.db, asOperator(ctx), pointId, {
       action: "grant",
       basis: "express_consent",
       purpose: "marketing",

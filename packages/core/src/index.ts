@@ -1,8 +1,13 @@
-export { ConfigError, consoleConfigSchema, isEmailAddress, loadConsoleConfig, loadRuntimeConfig, runtimeConfigSchema } from "./config";
-export type { ConsoleConfig, RuntimeConfig } from "./config";
+export { ConfigError, consoleConfigSchema, isEmailAddress, loadConsoleConfig, loadRuntimeConfig, loadWorkerConfig, runtimeConfigSchema, workerConfigSchema } from "./config";
+export type { ConsoleConfig, RuntimeConfig, WorkerConfig } from "./config";
 export * from "./contracts/schemas";
 export * from "./contracts/envelope";
 export * from "./consent/can-contact";
 export * from "./events/event";
 export * from "./entities/provenance";
 export * from "./contracts/form";
+export * from "./entity-types/layer";
+export * from "./entity-types/resolve";
+export * from "./entity-types/registry";
+export * from "./entities/people";
+export * from "./entities/status";

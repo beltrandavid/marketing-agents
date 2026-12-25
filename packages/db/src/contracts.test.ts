@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DatabaseHandle } from "./client";
-import { ValidationError, VersionConflictError } from "./errors";
+import { OperatorRequiredError, ValidationError, VersionConflictError } from "./errors";
 import { approveContract, exportContract, getContract, importContract, listContracts, saveContract } from "./repositories/contracts";
 import { listEvents } from "./repositories/events";
-import { makeTenant, openTestDatabase } from "./testing";
+import { asOperator, makeTenant, openTestDatabase, testOperator } from "./testing";
 import type { TenantContext } from "./tenant-context";
 
 let handle: DatabaseHandle;
@@ -105,7 +105,7 @@ describe("msf WI-03-T02: contracts round-trip and reject bad references", () => 
       kind: "audience_spec",
       data: audienceSpec({ businessProfileId: profileId.toUpperCase(), offerIds: [offerId.toUpperCase()] }),
     });
-    expect((await approveContract(handle.db, ctx, saved.contractId.toUpperCase(), 1)).contractId).toBe(saved.contractId);
+    expect((await approveContract(handle.db, asOperator(ctx), saved.contractId.toUpperCase(), 1)).contractId).toBe(saved.contractId);
     // Other spellings Postgres accepts (no hyphens) would take a different lock key, so they are refused.
     await expect(getContract(handle.db, ctx, saved.contractId.replaceAll("-", ""))).rejects.toBeInstanceOf(ValidationError);
     const envelope = JSON.parse(await exportContract(handle.db, ctx, saved.contractId)) as Record<string, unknown>;
@@ -127,9 +127,15 @@ describe("msf WI-03-T02: contracts round-trip and reject bad references", () => 
     await expect(
       saveContract(handle.db, ctx, { kind: "audience_spec", contractId: first.contractId, expectedVersion: 1, data: audienceSpec() }),
     ).rejects.toBeInstanceOf(VersionConflictError);
-    await expect(approveContract(handle.db, ctx, first.contractId, 1)).rejects.toBeInstanceOf(VersionConflictError);
-    const approved = await approveContract(handle.db, ctx, first.contractId, 2);
-    expect(approved.approvedBy).toBe("agent:test-agent@0.0.0");
+    await expect(approveContract(handle.db, asOperator(ctx), first.contractId, 1)).rejects.toBeInstanceOf(VersionConflictError);
+    const approved = await approveContract(handle.db, asOperator(ctx), first.contractId, 2);
+    expect(approved.approvedBy).toBe(`operator:${testOperator.id}`);
+    // Approval is a person's decision: an agent can draft a contract but not approve it.
+    const draft = await saveContract(handle.db, ctx, {
+      kind: "business_profile",
+      data: { name: "Agent draft", businessModel: "b2b", jurisdictions: ["US-CA"] },
+    });
+    await expect(approveContract(handle.db, ctx, draft.contractId, 1)).rejects.toBeInstanceOf(OperatorRequiredError);
     expect((await getContract(handle.db, ctx, first.contractId, 1)).approvedAt).toBeNull();
     const events = await listEvents(handle.db, ctx, { subjectId: first.contractId });
     expect(events.map((event) => event.type).sort()).toEqual(["contract.approved", "contract.saved", "contract.saved"]);

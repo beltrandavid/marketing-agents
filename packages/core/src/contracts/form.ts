@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { FieldError } from "./envelope";
+import { entityTypeRegistry } from "../entity-types/registry";
 import { contractReferenceFields, contractSchemas, type ContractKind } from "./schemas";
 
 /**
@@ -56,12 +57,20 @@ function shapeOf(kind: ContractKind): Record<string, z.ZodTypeAny> {
   return (unwrap(contractSchemas[kind]).inner as z.ZodObject<z.ZodRawShape>).shape;
 }
 
-export function describeContractFields(kind: ContractKind): FieldDescriptor[] {
+/**
+ * Known choices for a list-of-text field, by field name. A field listed here is shown as checkboxes
+ * instead of free lines, for example the inherited fields a tenant layer may hide.
+ */
+export type FieldChoices = Record<string, readonly string[]>;
+
+export function describeContractFields(kind: ContractKind, choices: FieldChoices = {}): FieldDescriptor[] {
   return Object.entries(shapeOf(kind)).map(([name, schema]) => {
     const { inner, required } = unwrap(schema);
     const reference = contractReferenceFields[kind][name];
     let control: FieldControl;
     if (reference) control = { type: "reference", kind: reference.kind, many: reference.many };
+    else if (choices[name]) control = { type: "checkboxes", options: [...choices[name]] };
+    else if (name === "entityType" || name === "targetEntityType") control = { type: "select", options: entityTypeRegistry.keys() };
     else if (inner instanceof z.ZodString) control = { type: "text" };
     else if (inner instanceof z.ZodNumber) control = { type: "number" };
     else if (inner instanceof z.ZodEnum) control = { type: "select", options: [...inner.options] };
@@ -81,9 +90,9 @@ export function describeContractFields(kind: ContractKind): FieldDescriptor[] {
 export type FormValues = Record<string, string | string[]>;
 
 /** Contract data as form values: strings for inputs, string lists for checkboxes and multi-references. */
-export function formValuesFromData(kind: ContractKind, data: Record<string, unknown>): FormValues {
+export function formValuesFromData(kind: ContractKind, data: Record<string, unknown>, choices: FieldChoices = {}): FormValues {
   const values: FormValues = {};
-  for (const field of describeContractFields(kind)) {
+  for (const field of describeContractFields(kind, choices)) {
     const value = data[field.name];
     if (value === undefined || value === null) continue;
     switch (field.control.type) {
@@ -126,8 +135,9 @@ export function dataFromFormValues(kind: ContractKind, values: FormValues): { da
         else if (single(raw)) data[field.name] = single(raw);
         break;
       case "lines": {
-        const lines = single(raw)
-          .split("\n")
+        // One textarea, or one value per checkbox when the form offered known choices.
+        const lines = list(raw)
+          .flatMap((value) => value.split("\n"))
           .map((line) => line.trim())
           .filter(Boolean);
         if (lines.length) data[field.name] = lines;

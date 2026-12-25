@@ -5,7 +5,7 @@ import { webConfig } from "./env";
 const globalForDb = globalThis as unknown as { consoleDatabase?: DatabaseHandle };
 
 export function consoleDatabase(): DatabaseHandle {
-  globalForDb.consoleDatabase ??= openDatabase(webConfig().DATABASE_URL, { max: 5 });
+  globalForDb.consoleDatabase ??= openDatabase(webConfig().DATABASE_URL, { max: 5, erasureMarkerKey: webConfig().ERASURE_MARKER_KEY });
   return globalForDb.consoleDatabase;
 }
 

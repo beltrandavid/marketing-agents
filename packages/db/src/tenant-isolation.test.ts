@@ -22,7 +22,7 @@ import {
 } from "./repositories/entities";
 import { listEvents } from "./repositories/events";
 import { schema } from "./index";
-import { externalSource, makeTenant, openTestDatabase } from "./testing";
+import { asOperator, externalSource, makeTenant, openTestDatabase } from "./testing";
 import type { TenantContext } from "./tenant-context";
 import { and, eq } from "drizzle-orm";
 
@@ -86,6 +86,7 @@ beforeAll(async () => {
     runId: b.run,
     agent: "test-agent",
     category: "model",
+    tool: "test.tool",
     amountUsd: 0.1,
     idempotencyKey: "isolation-setup",
     description: "setup",
@@ -114,7 +115,7 @@ describe("msf WI-03-T01: cross-tenant access is refused", () => {
     ],
     ["getContract", () => getContract(handle.db, tenantA, b.contract!)],
     ["saveContract", () => saveContract(handle.db, tenantA, { kind: "business_profile", contractId: b.contract!, data: businessProfile })],
-    ["approveContract", () => approveContract(handle.db, tenantA, b.contract!, 1)],
+    ["approveContract", () => approveContract(handle.db, asOperator(tenantA), b.contract!, 1)],
     ["exportContract", () => exportContract(handle.db, tenantA, b.contract!)],
     ["getPerson", () => getPerson(handle.db, tenantA, b.person!)],
     [
@@ -141,7 +142,7 @@ describe("msf WI-03-T01: cross-tenant access is refused", () => {
     [
       "recordConsent",
       () =>
-        recordConsent(handle.db, tenantA, b.contactPoint!, {
+        recordConsent(handle.db, asOperator(tenantA), b.contactPoint!, {
           action: "grant",
           basis: "express_consent",
           purpose: "marketing",
@@ -169,13 +170,14 @@ describe("msf WI-03-T01: cross-tenant access is refused", () => {
           runId: b.run!,
           agent: "x",
           category: "model",
+          tool: "test.tool",
           amountUsd: 0.1,
           idempotencyKey: "cross-tenant",
           description: "x",
         }),
     ],
     ["settleCost", () => settleCost(handle.db, tenantA, b.reservation!, 0.1)],
-    ["resolveOrganizationReview", () => resolveOrganizationReview(handle.db, tenantA, b.reviewItem!, { action: "reject" })],
+    ["resolveOrganizationReview", () => resolveOrganizationReview(handle.db, asOperator(tenantA), b.reviewItem!, { action: "reject" })],
   ];
 
   it.each(attempts)("%s refuses tenant B's record and logs the refusal", async (_operation, attempt) => {
@@ -224,6 +226,8 @@ describe("msf WI-03-T01: cross-tenant access is refused", () => {
         tenantId: tenantA.tenantId,
         organizationId: b.organization!,
         fullName: "Cross link",
+        normalizedName: "cross link",
+        matchKey: "c link",
         createdBy: "test",
       }),
     ).rejects.toThrow();

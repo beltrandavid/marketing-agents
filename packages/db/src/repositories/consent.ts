@@ -13,11 +13,12 @@ import {
 } from "@marketing-agents/core";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
-import type { Database, Queryable } from "../client";
+import type { Database, Queryable, Transaction } from "../client";
+import { refuseFutureTime } from "../clock";
 import { ValidationError } from "../errors";
-import { consentRecords, suppressions } from "../schema";
+import { consentRecords, contactPoints, suppressions } from "../schema";
 import { createdBy, requireTenant, type TenantContext } from "../tenant-context";
-import { getContactPoint } from "./entities";
+import { applyDeliverability, getContactPoint } from "./entities";
 import { recordEvent } from "./events";
 
 /**
@@ -25,17 +26,21 @@ import { recordEvent } from "./events";
  * and database triggers reject UPDATE, DELETE, and TRUNCATE. A correction is a new record.
  */
 
-/** Clock difference allowed between a writer and this server before a future effectiveAt is refused. */
-export const EFFECTIVE_AT_SKEW_MS = 5 * 60 * 1000;
+/** What an erased record's evidence holds, the same value `erase_person` writes. */
+const ERASED_EVIDENCE = { erased: true };
 
 /**
- * A record states when something already happened, so an effectiveAt in the future is a clock or
- * time zone slip. Refusing it keeps the evidence honest; canContact never lets a stop wait for it anyway.
+ * Whether the contact point was erased on request, read under a lock that an erasure waits for. A decision to
+ * stop contacting an erased address is still recorded, but without the caller's evidence: erasure blanks the
+ * evidence stored so far, and nothing personal may be added after it.
  */
-function refuseFutureEffectiveAt(effectiveAt: Date): void {
-  if (effectiveAt.getTime() > Date.now() + EFFECTIVE_AT_SKEW_MS) {
-    throw new ValidationError([{ path: "effectiveAt", message: "The effective time cannot be in the future" }]);
-  }
+async function erasedUnderLock(tx: Transaction, ctx: TenantContext, contactPointId: string, lock: "share" | "update" = "share"): Promise<boolean> {
+  const [point] = await tx
+    .select({ erasedAt: contactPoints.erasedAt })
+    .from(contactPoints)
+    .where(and(eq(contactPoints.tenantId, ctx.tenantId), eq(contactPoints.id, contactPointId)))
+    .for(lock);
+  return Boolean(point?.erasedAt);
 }
 
 export async function recordConsent(
@@ -47,12 +52,21 @@ export async function recordConsent(
   requireTenant(ctx, "recordConsent");
   const parsed = consentRecordInputSchema.safeParse(input);
   if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error));
-  refuseFutureEffectiveAt(parsed.data.effectiveAt);
+  // A grant lets messages go out. An agent may record that someone opted out, never that they opted in:
+  // that comes from an operator or from the service that received the consent.
+  if (parsed.data.action === "grant" && ctx.actor.kind === "agent") {
+    throw new ValidationError([{ path: "action", message: "An agent cannot record a grant of consent" }]);
+  }
+  refuseFutureTime(parsed.data.effectiveAt, "effectiveAt");
   const point = await getContactPoint(db, ctx, contactPointId);
   if (point.channel !== parsed.data.channel) {
     throw new ValidationError([{ path: "channel", message: `This contact point is on ${point.channel}` }]);
   }
   return db.transaction(async (tx) => {
+    const erased = await erasedUnderLock(tx, ctx, contactPointId);
+    if (erased && parsed.data.action === "grant") {
+      throw new ValidationError([{ path: "action", message: "This address was erased on request, so no consent can be recorded for it" }]);
+    }
     const [row] = await tx
       .insert(consentRecords)
       .values({
@@ -63,7 +77,7 @@ export async function recordConsent(
         purpose: parsed.data.purpose,
         channel: parsed.data.channel,
         jurisdiction: parsed.data.jurisdiction,
-        evidence: parsed.data.evidence,
+        evidence: erased ? ERASED_EVIDENCE : parsed.data.evidence,
         effectiveAt: parsed.data.effectiveAt,
         expiresAt: parsed.data.expiresAt ?? null,
         recordedBy: createdBy(ctx),
@@ -96,9 +110,11 @@ export async function recordSuppression(
   requireTenant(ctx, "recordSuppression");
   const parsed = suppressionInputSchema.safeParse(input);
   if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error));
-  refuseFutureEffectiveAt(parsed.data.effectiveAt);
+  refuseFutureTime(parsed.data.effectiveAt, "effectiveAt");
   const point = await getContactPoint(db, ctx, contactPointId);
   return db.transaction(async (tx) => {
+    // A bounce goes on to update the row, so the stronger lock is taken at once: two bounces cannot deadlock.
+    const erased = await erasedUnderLock(tx, ctx, contactPointId, "update");
     const [row] = await tx
       .insert(suppressions)
       .values({
@@ -106,11 +122,14 @@ export async function recordSuppression(
         contactPointId,
         channel: point.channel,
         reason: parsed.data.reason,
-        evidence: parsed.data.evidence,
+        evidence: erased ? ERASED_EVIDENCE : parsed.data.evidence,
         effectiveAt: parsed.data.effectiveAt,
         recordedBy: createdBy(ctx),
       })
       .returning({ id: suppressions.id });
+    if (parsed.data.reason === "bounce") {
+      await applyDeliverability(tx, ctx, contactPointId, { status: "bounced", checkedAt: parsed.data.effectiveAt, verifier: "bounce" });
+    }
     await recordEvent(tx, ctx, {
       type: "contact_point.suppressed",
       subjectType: "contact_point",
