@@ -156,6 +156,13 @@ evidence:
     result: pass
     source: "npm run test"
     limitations: "Local run of the whole suite at this revision (388 tests passed, with lint, typecheck, the documentation check, the schema drift check, and a console production build). The eight new checks for Copilot's findings each failed before the change. The two lock changes (a role holding its organization's row, type ancestry read under the entity-type lock) have no test of their own. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
+  - scenarios: [WI-21-T06]
+    revision: "e1a03517c4a16d97865466c406f74f40fb86cf3d"
+    date: "2026-12-25"
+    environment: "Local container, Node 22.24.0, Postgres 16.16 with PostGIS 3.4 installed from apt"
+    result: pass
+    source: "npm run test"
+    limitations: "Local run of the whole suite at this revision (391 tests passed, with lint, typecheck, the documentation check, and the schema drift check). The three new checks (a stored colleague of the same name and title after a rejection, a mailbox a colleague is also listed with, the same while the colleague waits in the queue) each failed before the change, and the check for an email first stored on the organization was changed to expect it to stay the organization's until the erasure. The row lock on the person while a listed address is recorded has no test of its own. No migration in this change. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
 ---
 
 # WI-21: Account maps show each organization's people by role, with active status
