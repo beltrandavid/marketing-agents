@@ -79,6 +79,13 @@ evidence:
     result: pass
     source: "npm run test (selectors 'msf WI-24')"
     limitations: "Local run of the whole suite at this revision after CodeRabbit's second review (368 tests passed, with lint and typecheck). Postgres 16 here, 17 in CI and on Neon. Not run on Neon. Tools are test doubles; no real provider enforced a maximum."
+  - scenarios: [WI-24-T01, WI-24-T02, WI-24-T05]
+    revision: "067778283943e3485b432e43d5c8ea78062d5861"
+    date: "2026-12-25"
+    environment: "Local container, Node 22.24.0, Postgres 16.16 with PostGIS 3.4 installed from apt"
+    result: pass
+    source: "npm run test"
+    limitations: "Local run of the whole suite at this revision (388 tests passed, with lint and typecheck). The four new checks (a maximum below the ledger's precision, the run halted with the overrun, a stop cleared by id, another tenant's run) each failed before the change. The console's clear button was tried by hand in a headless browser against a scratch database, with no committed test: a page left open while the stop was cleared and a new one opened cleared nothing, and the reloaded page cleared the new stop and wrote one tool.resumed event. Postgres 16 here, 17 in CI and on Neon."
 ---
 
 # WI-24: Paid calls stop at a tool's maximum cost, and spending decisions belong to operators

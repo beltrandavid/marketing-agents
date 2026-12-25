@@ -149,6 +149,13 @@ evidence:
     result: pass
     source: "npm run test (selectors 'msf WI-21')"
     limitations: "Local run of the whole suite at this revision (375 tests passed, with lint, typecheck, and the documentation check). The new check, an organization id in capitals given to createPerson, failed before the change. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
+  - scenarios: [WI-21-T04, WI-21-T06, WI-21-T08]
+    revision: "067778283943e3485b432e43d5c8ea78062d5861"
+    date: "2026-12-25"
+    environment: "Local container, Node 22.24.0, Postgres 16.16 with PostGIS 3.4 installed from apt"
+    result: pass
+    source: "npm run test"
+    limitations: "Local run of the whole suite at this revision (388 tests passed, with lint, typecheck, the documentation check, the schema drift check, and a console production build). The eight new checks for Copilot's findings each failed before the change. The two lock changes (a role holding its organization's row, type ancestry read under the entity-type lock) have no test of their own. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
 ---
 
 # WI-21: Account maps show each organization's people by role, with active status

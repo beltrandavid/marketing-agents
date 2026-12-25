@@ -1264,8 +1264,8 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "3b634bbb86a775bdca367c6e4b6c7f1425fcf297",
-            "date": "2026-12-23"
+            "revision": "067778283943e3485b432e43d5c8ea78062d5861",
+            "date": "2026-12-25"
           }
         },
         {
@@ -1300,7 +1300,7 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "c3467f0fdc2b81801b20c7ee95c0da3964a69b0f",
+            "revision": "067778283943e3485b432e43d5c8ea78062d5861",
             "date": "2026-12-25"
           }
         },
@@ -1329,8 +1329,8 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "43be0cb5030a5cd6c4e653d6158564fc87db32ee",
-            "date": "2026-12-23"
+            "revision": "067778283943e3485b432e43d5c8ea78062d5861",
+            "date": "2026-12-25"
           }
         }
       ],
@@ -1587,8 +1587,8 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
-            "date": "2026-12-23"
+            "revision": "067778283943e3485b432e43d5c8ea78062d5861",
+            "date": "2026-12-25"
           }
         },
         {
@@ -1605,8 +1605,8 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "27dfdcc8eb5c43dc84442e49a17c4d039012b4cb",
-            "date": "2026-12-23"
+            "revision": "067778283943e3485b432e43d5c8ea78062d5861",
+            "date": "2026-12-25"
           }
         },
         {
@@ -1660,8 +1660,8 @@
           "command": null,
           "latestEvidence": {
             "result": "pass",
-            "revision": "def619ff81ad341b5c95c7b3aa62d05ba4a9fcc3",
-            "date": "2026-12-23"
+            "revision": "067778283943e3485b432e43d5c8ea78062d5861",
+            "date": "2026-12-25"
           }
         }
       ],
