@@ -142,6 +142,13 @@ evidence:
     result: pass
     source: "npm run test (selectors 'msf WI-21')"
     limitations: "Local run of the whole suite at this revision (375 tests passed, with lint, typecheck, the documentation check, and the schema drift check). The three new checks (a second key, a merged nickname, the plain person insert) each failed before the change. Migration 0011 is applied from scratch by every test run, including as a non-superuser owner in WI-21-T08. The worker's start-up check was tried by hand on a scratch database with no committed test: it started with the first key, stopped with the mismatch error under a second key, started again with the first, and stopped with a configuration error with no key. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
+  - scenarios: [WI-21-T06]
+    revision: "c3467f0fdc2b81801b20c7ee95c0da3964a69b0f"
+    date: "2026-12-25"
+    environment: "Local container, Node 22.24.0, Postgres 16.16 with PostGIS 3.4 installed from apt"
+    result: pass
+    source: "npm run test (selectors 'msf WI-21')"
+    limitations: "Local run of the whole suite at this revision (375 tests passed, with lint, typecheck, and the documentation check). The new check, an organization id in capitals given to createPerson, failed before the change. Postgres 16 here, 17 in CI and on Neon. Not run on Neon."
 ---
 
 # WI-21: Account maps show each organization's people by role, with active status
