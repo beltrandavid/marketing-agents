@@ -10,16 +10,17 @@ import {
   type EntityTypeRegistry,
   type RoleObservationKind,
 } from "@marketing-agents/core";
-import { and, desc, eq, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Queryable, Transaction } from "../client";
 import { refuseFutureTime } from "../clock";
 import { ValidationError } from "../errors";
 import { canonicalId } from "../ids";
-import { employmentObservations, employments, organizations, tenants } from "../schema";
+import { employmentObservations, employments, organizations, people, tenants } from "../schema";
 import { createdBy, refuse, requireTenant, type TenantContext } from "../tenant-context";
 import { getOrganization, getPerson } from "./entities";
 import { getEntityType, lockEntityTypes } from "./entity-types";
+import { namedLikeErased, verifiedErasureKey } from "./erasure-markers";
 import { recordEvent } from "./events";
 import { lockPeople } from "./people-lock";
 import { insertProvenance } from "./provenance";
@@ -130,10 +131,14 @@ export async function insertRole(
   const title = input.title.trim();
   const titleKey = roleKey(title);
   if (!titleKey) throw new ValidationError([{ path: "role.title", message: "A role needs a title" }]);
+  // The row is held until this transaction ends. An operator who moves the organization to a more specific type
+  // re-reads its roles through the new taxonomy; that update waits for this role, or this read waits for it,
+  // so a role cannot be stored under the old type after the re-read has passed.
   const [organization] = await tx
     .select({ entityType: organizations.entityType })
     .from(organizations)
-    .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, input.organizationId)));
+    .where(and(eq(organizations.tenantId, ctx.tenantId), eq(organizations.id, input.organizationId)))
+    .for("share");
   await lockEntityTypes(tx, ctx.tenantId, "shared");
   const type = organization?.entityType ? await getEntityType(tx, ctx, organization.entityType, registry) : null;
   const mapped = normalizeTitle(type, title);
@@ -189,11 +194,37 @@ export async function recordRole(
   requireTenant(ctx, "recordRole");
   const now = options.now ?? new Date();
   const source = parseSource(input.source, now);
-  await getPerson(db, ctx, input.personId);
-  await getOrganization(db, ctx, input.organizationId);
+  const personId = canonicalId(input.personId, "personId");
+  const organizationId = canonicalId(input.organizationId, "organizationId");
+  await getPerson(db, ctx, personId);
+  await getOrganization(db, ctx, organizationId);
+  const markerKey = await verifiedErasureKey(db);
   return db.transaction(async (tx) => {
     await lockPeople(tx, ctx.tenantId);
-    return insertRole(tx, ctx, { ...input, source }, now, options.registry ?? entityTypeRegistry);
+    // Someone of this person's name may have been erased from this organization. A role there is the question
+    // `writePerson` puts to an operator, and this write has nobody to ask, so it is refused unless the person
+    // already holds a role there: then an operator has said who they are, or they were never the one erased.
+    const [person] = await tx.select({ fullName: people.fullName }).from(people).where(and(eq(people.tenantId, ctx.tenantId), eq(people.id, personId)));
+    if (person && (await namedLikeErased(tx, ctx, markerKey, person.fullName, organizationId))) {
+      const [held] = await tx
+        .select({ id: employments.id })
+        .from(employments)
+        .where(
+          and(
+            eq(employments.tenantId, ctx.tenantId),
+            eq(employments.personId, personId),
+            eq(employments.organizationId, organizationId),
+            ne(employments.status, "departed"),
+          ),
+        )
+        .limit(1);
+      if (!held) {
+        throw new ValidationError([
+          { path: "organizationId", message: "Someone of this name was erased here. Use writePerson, which asks an operator whether this is the same person" },
+        ]);
+      }
+    }
+    return insertRole(tx, ctx, { ...input, personId, organizationId, source }, now, options.registry ?? entityTypeRegistry);
   });
 }
 

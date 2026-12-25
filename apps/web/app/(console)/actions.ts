@@ -44,11 +44,14 @@ export async function createTenantAction(_state: CreateTenantState, formData: Fo
   redirect(`/tenants/${tenantId}`);
 }
 
-/** Admins only. Lets a tool that overran its maximum cost be called again, for every tenant. */
-export async function clearToolStopAction(tool: string): Promise<void> {
+/**
+ * Admins only. Lets a tool that overran its maximum cost be called again, for every tenant. `stopId` is the stop
+ * the page showed, so a page left open since an earlier stop does not clear a newer one unseen.
+ */
+export async function clearToolStopAction(tool: string, stopId: string): Promise<void> {
   const operator = await requireOperator();
   assertCanClearToolStop(operator);
-  if (typeof tool !== "string" || !tool) return;
-  await clearToolStop(db(), { kind: "operator", id: operator.id }, tool);
+  if (typeof tool !== "string" || !tool || typeof stopId !== "string" || !stopId) return;
+  await clearToolStop(db(), { kind: "operator", id: operator.id }, tool, { stopId });
   revalidatePath("/");
 }

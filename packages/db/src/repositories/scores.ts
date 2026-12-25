@@ -2,6 +2,7 @@ import { toFieldErrors } from "@marketing-agents/core";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Queryable } from "../client";
+import { refuseFutureTime } from "../clock";
 import { ValidationError, VersionConflictError } from "../errors";
 import { leads, people, scores } from "../schema";
 import { createdBy, requireTenant, type TenantContext } from "../tenant-context";
@@ -30,6 +31,8 @@ export async function recordScore(db: Database, ctx: TenantContext, input: z.inp
   const parsed = scoreInputSchema.safeParse(input);
   if (!parsed.success) throw new ValidationError(toFieldErrors(parsed.error));
   const { entityType, entityId, value, confidence, ...rest } = parsed.data;
+  // `latestScores` orders by this time, so a score dated ahead would stay the latest over every later one.
+  if (rest.computedAt) refuseFutureTime(rest.computedAt, "computedAt");
   const find = { organization: getOrganization, person: getPerson, lead: getLead }[entityType];
   await find(db, ctx, entityId);
   return db.transaction(async (tx) => {

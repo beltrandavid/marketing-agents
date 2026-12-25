@@ -22,7 +22,7 @@ export default async function TenantsPage() {
               <li key={stop.id}>
                 <strong>{stop.tool}</strong> stopped {stop.openedAt.toISOString().slice(0, 16).replace("T", " ")} UTC ({stop.reason}){" "}
                 {operator.role === "admin" ? (
-                  <form action={clearToolStopAction.bind(null, stop.tool)} style={{ display: "inline" }}>
+                  <form action={clearToolStopAction.bind(null, stop.tool, stop.id)} style={{ display: "inline" }}>
                     <button type="submit" className="secondary">
                       Let {stop.tool} run again
                     </button>

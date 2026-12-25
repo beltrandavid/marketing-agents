@@ -1,5 +1,6 @@
 import {
   entityTypeRegistry,
+  isSharedMailbox,
   normalizeContactValue,
   nextDeliverability,
   normalizePersonName,
@@ -15,7 +16,7 @@ import {
   type EntityTypeRegistry,
   type SourcedField,
 } from "@marketing-agents/core";
-import { and, asc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Queryable, Transaction } from "../client";
 import { refuseFutureTime } from "../clock";
@@ -70,10 +71,11 @@ interface OrganizationIdentity {
 type IdentityKeys = Pick<OrganizationIdentity, "normalizedDomain" | "registryId" | "placeId">;
 
 function identityKeys(fields: SourcedField[]): IdentityKeys {
-  const given = fieldValue(fields, "domain") ?? fieldValue(fields, "website");
   // An email address says where mail is hosted, not which business it is: two businesses on one mail
-  // provider would merge. It stays as a sourced value and is never a merge key.
-  const domainInput = given?.includes("@") && !given.includes("/") ? undefined : given;
+  // provider would merge. It stays as a sourced value and is never a merge key, and it does not hide a
+  // website given beside it.
+  const isEmail = (value: string) => value.includes("@") && !value.includes("/");
+  const domainInput = [fieldValue(fields, "domain"), fieldValue(fields, "website")].find((value) => value !== undefined && !isEmail(value));
   const domain = domainInput ? normalizeDomain(domainInput) : null;
   if (domainInput && !domain) {
     throw new ValidationError([{ path: "fields.domain", message: "Not a domain or website address" }]);
@@ -575,6 +577,13 @@ export function parseContactPoint(input: ContactPointInput, path = "") {
 }
 
 /**
+ * An address only one person reads. A phone, a postal address, or a mailbox a team shares ("office@") proves
+ * nothing on its own, since colleagues share those.
+ */
+export const isOwnAddress = (point: { channel: string; normalizedValue: string }) =>
+  point.channel === "social" || (point.channel === "email" && !isSharedMailbox(point.normalizedValue));
+
+/**
  * Record a contact point. The same value on the same channel resolves to the existing point and
  * adds this source's provenance; how it was obtained and what it permits are kept from the first write.
  * A value whose person was erased is returned as it stands, with nothing stored about the new source.
@@ -613,6 +622,23 @@ export async function insertContactPoint(
     .onConflictDoNothing({ target: [contactPoints.tenantId, contactPoints.channel, contactPoints.normalizedValue] })
     .returning();
   const created = inserted.length > 0;
+  // An address only one person reads may have been stored on the organization first, from a contact page. It
+  // becomes that person's when they are written with it, so that erasing them reaches it. A main line or a
+  // team mailbox stays the organization's: colleagues list it too.
+  if (!created && value.personId && isOwnAddress(value)) {
+    await tx
+      .update(contactPoints)
+      .set({ personId: value.personId, version: sql`${contactPoints.version} + 1` })
+      .where(
+        and(
+          eq(contactPoints.tenantId, ctx.tenantId),
+          eq(contactPoints.channel, value.channel),
+          eq(contactPoints.normalizedValue, value.normalizedValue),
+          isNull(contactPoints.personId),
+          isNull(contactPoints.erasedAt),
+        ),
+      );
+  }
   const [row] = created
     ? inserted
     : await tx

@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import type { Database, Queryable } from "../client";
+import type { Database, Queryable, Transaction } from "../client";
 import { ValidationError, VersionConflictError } from "../errors";
 import { costEntries, runs, tenants } from "../schema";
 import { createdBy, refuse, requireTenant, type TenantContext } from "../tenant-context";
@@ -193,41 +193,46 @@ export async function appendRunResult(
     );
 }
 
+type RunEnd = "completed" | "capped" | "halted" | "failed";
+
+/** End a run inside the caller's transaction, with its event. Returns nothing when the run had already ended that way or more firmly. */
+async function endRun(tx: Transaction, ctx: TenantContext, runId: string, status: RunEnd, stopReason?: string): Promise<RunRow | undefined> {
+  const [row] = await tx
+    .update(runs)
+    .set({ status, stopReason: stopReason ?? null, finishedAt: sql`now()` })
+    // Any stop ends a running run. A halt or failure also supersedes a cap or completion, since
+    // reserved calls may still be in flight there and must stop; nothing overwrites a halt or failure.
+    .where(
+      and(
+        eq(runs.tenantId, ctx.tenantId),
+        eq(runs.id, runId),
+        status === "halted" || status === "failed"
+          ? inArray(runs.status, ["running", "capped", "completed"])
+          : eq(runs.status, "running"),
+      ),
+    )
+    .returning();
+  if (!row) return undefined;
+  await recordEvent(tx, ctx, {
+    type: `run.${status}`,
+    runId,
+    subjectType: "run",
+    subjectId: runId,
+    payload: { stopReason: stopReason ?? null },
+  });
+  return row;
+}
+
 export async function finishRun(
   db: Database,
   ctx: TenantContext,
   runId: string,
-  status: "completed" | "capped" | "halted" | "failed",
+  status: RunEnd,
   stopReason?: string,
 ): Promise<RunRow> {
   requireTenant(ctx, "finishRun");
   await getRun(db, ctx, runId);
-  return db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(runs)
-      .set({ status, stopReason: stopReason ?? null, finishedAt: sql`now()` })
-      // Any stop ends a running run. A halt or failure also supersedes a cap or completion, since
-      // reserved calls may still be in flight there and must stop; nothing overwrites a halt or failure.
-      .where(
-        and(
-          eq(runs.tenantId, ctx.tenantId),
-          eq(runs.id, runId),
-          status === "halted" || status === "failed"
-            ? inArray(runs.status, ["running", "capped", "completed"])
-            : eq(runs.status, "running"),
-        ),
-      )
-      .returning();
-    if (!row) return getRun(tx, ctx, runId);
-    await recordEvent(tx, ctx, {
-      type: `run.${status}`,
-      runId,
-      subjectType: "run",
-      subjectId: runId,
-      payload: { stopReason: stopReason ?? null },
-    });
-    return row;
-  });
+  return db.transaction(async (tx) => (await endRun(tx, ctx, runId, status, stopReason)) ?? getRun(tx, ctx, runId));
 }
 
 export const reservationInputSchema = z
@@ -402,8 +407,9 @@ export interface SettlementResult {
 /**
  * Record the actual cost of a reserved call. Settling the same reservation twice is a no-op.
  * The provider has already charged, so an actual cost above the reservation is recorded in full,
- * with a `cost.overrun` event, and the tool is stopped for every tenant in the same transaction. The
- * caller then stops the run (the metered workflow halts it).
+ * with a `cost.overrun` event, and in the same transaction the tool is stopped for every tenant and the run
+ * is halted, so no other workflow sharing the run can start a call between the overrun and the halt. The
+ * metered workflow halts the run again afterwards, which then changes nothing.
  */
 export async function settleCost(
   db: Database,
@@ -475,6 +481,7 @@ export async function settleCost(
         payload: { reservedUsd: reservation.amountUsd, actualUsd: fromUnits(actual), overrunUsd, tool: reservation.tool, agent: reservation.agent },
       });
       await openToolStop(tx, ctx, reservation.tool, "cost_overrun", reservation.runId ?? undefined);
+      if (reservation.runId) await endRun(tx, ctx, reservation.runId, "halted", "cost_overrun");
     }
     return { overrunUsd };
   });

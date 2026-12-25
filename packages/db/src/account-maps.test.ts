@@ -1024,3 +1024,169 @@ describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
     expect(await plain(sql`UPDATE contract_versions SET approved_at = NULL WHERE ${mine}`)).toMatch(/immutable/);
   });
 });
+
+describe("msf WI-21-T04: one person at two organizations keeps both roles, and a name variant goes to review", () => {
+  const listed = (
+    ctx: TenantContext,
+    organizationId: string,
+    page: string,
+    fullName: string,
+    title: string,
+    points: { channel: "phone" | "email" | "social"; value: string }[],
+    at: Date = day(0),
+    hash?: string,
+  ) => {
+    const source = { ...externalSource(page, at), ...(hash ? { snapshotHash: snapshotHash(hash) } : {}) };
+    return writePerson(
+      handle.db,
+      ctx,
+      {
+        fields: [{ field: "fullName", value: fullName, provenance: source }],
+        contactPoints: points.map((point) => ({ ...point, region: "US", obtainedVia: "published_on_business_site" as const, permittedUses: ["marketing" as const], provenance: source })),
+        role: { organizationId, title, source },
+      },
+      { now: new Date(at.getTime() + 24 * 60 * 60 * 1000), registry },
+    );
+  };
+
+  it("asks about a main line shared across rooftops, and about a different address of the person's own", async () => {
+    const ctx = await dealerTenant();
+    const north = await dealer(ctx, "Crestline Toyota");
+    const south = await dealer(ctx, "Crestline Lexus");
+    const line = { channel: "phone" as const, value: "(714) 555-0170" };
+    // The group's main line is listed at both rooftops. The same name at the other rooftop may be someone else.
+    const mike = stored(await listed(ctx, north, "https://crestlinetoyota.example/staff", "Mike Johnson", "General Manager", [line, { channel: "email", value: "mike.johnson@crestlinetoyota.example" }]));
+    expect(await listed(ctx, south, "https://crestlinelexus.example/staff", "Mike Johnson", "Sales Consultant", [line])).toMatchObject({
+      outcome: "review",
+      matchedIds: [mike.personId],
+    });
+    // At his own rooftop the line and the name are enough, unless the entry carries another email of its own.
+    expect(await listed(ctx, north, "https://crestlinetoyota.example/about", "Mike Johnson", "General Manager", [line])).toMatchObject({ outcome: "merged", personId: mike.personId });
+    expect(
+      await listed(ctx, north, "https://crestlinetoyota.example/team", "Mike Johnson", "General Sales Manager", [line, { channel: "email", value: "mjohnson@elsewhere.example" }]),
+    ).toMatchObject({ outcome: "review", matchedIds: [mike.personId] });
+  });
+
+  it("asks when a namesake lists another profile on the same network", async () => {
+    const ctx = await dealerTenant();
+    const rooftop = await dealer(ctx, "Pinecrest Mazda");
+    const page = "https://pinecrestmazda.example/staff";
+    const dana = stored(await listed(ctx, rooftop, page, "Dana Whitfield", "General Manager", [{ channel: "social", value: "https://www.linkedin.com/in/dana-whitfield-gm" }]));
+    // A profile on another network is one more address of hers. Another profile on the same network is not.
+    expect(
+      await listed(ctx, rooftop, "https://pinecrestmazda.example/about", "Dana Whitfield", "Dealer Principal", [{ channel: "social", value: "https://www.facebook.com/dana.whitfield" }], day(2)),
+    ).toMatchObject({ outcome: "merged", personId: dana.personId });
+    expect(
+      await listed(ctx, rooftop, "https://pinecrestmazda.example/news", "Dana Whitfield", "General Sales Manager", [{ channel: "social", value: "https://www.linkedin.com/in/dana-whitfield-sales" }], day(4)),
+    ).toMatchObject({ outcome: "review", matchedIds: [dana.personId] });
+  });
+
+  it("reads a retried entry as the same entry when its title is another spelling of a stored role", async () => {
+    const ctx = await dealerTenant();
+    const rooftop = await dealer(ctx, "Elm Street Nissan");
+    const page = "https://elmstreetnissan.example/staff";
+    const omar = stored(await listed(ctx, rooftop, page, "Omar Diaz", "GM", [], day(0), "a1"));
+    // A later snapshot spells the title out. The taxonomy says it is the same role, so the stored role is reused.
+    const spelled = await listed(ctx, rooftop, page, "Omar Diaz", "General Manager", [], day(7), "b2");
+    expect(spelled).toEqual({ outcome: "merged", personId: omar.personId, employmentId: omar.employmentId });
+    // The step runs again on that snapshot: the same entry, not a second Omar Diaz.
+    expect(await listed(ctx, rooftop, page, "Omar Diaz", "General Manager", [], day(7), "b2")).toEqual(spelled);
+    // A second entry under another title in that snapshot is still asked about.
+    expect(await listed(ctx, rooftop, page, "Omar Diaz", "Sales Consultant", [], day(7), "b2")).toMatchObject({ outcome: "review", matchedIds: [omar.personId] });
+  });
+});
+
+describe("msf WI-21-T06: deleting a person keeps only the opt-out", () => {
+  it("does not give an erased name a role at that organization through the role write", async () => {
+    const ctx = await dealerTenant();
+    const operator = asOperator(ctx);
+    const rooftop = await dealer(ctx, "Bayview Honda");
+    const elsewhere = await dealer(ctx, "Bayview Acura");
+    const page = "https://bayviewhonda.example/staff";
+    const erased = stored(await staff(ctx, rooftop, page, "Leona Marsh", "General Manager"));
+    await erasePerson(handle.db, operator, erased.personId);
+    // The same name at another rooftop is stored, as before. A role at the first rooftop is the erased person's question.
+    const namesake = stored(await staff(ctx, elsewhere, "https://bayviewacura.example/staff", "Leona Marsh", "Sales Consultant", undefined, day(2), day(3)));
+    const role = (personId: string, organizationId: string, title: string) =>
+      recordRole(handle.db, ctx, { personId, organizationId, title, source: externalSource("https://registry.example/licensees/9", day(4)) }, { now: day(5), registry });
+    await expect(role(namesake.personId, rooftop, "General Manager")).rejects.toThrow(/erased/);
+    expect(await role(namesake.personId, elsewhere, "General Sales Manager")).toMatchObject({ personId: namesake.personId });
+    // Once an operator has said a candidate there is someone else, that person's roles are written as usual.
+    const asked = await staff(ctx, rooftop, page, "Leona Marsh", "Dealer Principal", "leona@bayviewhonda.example", day(6), day(7));
+    if (asked.outcome !== "review") throw new Error(`setup: ${asked.outcome}`);
+    const kept = await resolvePersonReview(handle.db, operator, asked.reviewItemId, { action: "create" }, { now: day(7), registry });
+    expect(await role(kept.resolvedEntityId!, rooftop, "General Manager")).toMatchObject({ personId: kept.resolvedEntityId });
+  });
+
+  it("erases an email of the person's own that was first stored on the organization", async () => {
+    const ctx = await dealerTenant();
+    const operator = asOperator(ctx);
+    const rooftop = await dealer(ctx, "Foothill Volvo");
+    const page = "https://foothillvolvo.example/contact";
+    const onOrganization = (value: string) =>
+      writeContactPoint(handle.db, ctx, { organizationId: rooftop, channel: "email", value, obtainedVia: "published_on_business_site", permittedUses: ["marketing"], provenance: externalSource(page) });
+    const own = await onOrganization("nadia.cole@foothillvolvo.example");
+    const team = await onOrganization("sales@foothillvolvo.example");
+    const nadia = stored(await staff(ctx, rooftop, "https://foothillvolvo.example/staff", "Nadia Cole", "General Manager", "nadia.cole@foothillvolvo.example", day(2), day(3)));
+    stored(await staff(ctx, rooftop, "https://foothillvolvo.example/staff", "Nadia Cole", "General Manager", "sales@foothillvolvo.example", day(2), day(3)));
+    // Her own address is now hers; the team mailbox stays the organization's.
+    expect(await getContactPoint(handle.db, ctx, own.contactPoint.id)).toMatchObject({ personId: nadia.personId, organizationId: rooftop });
+    expect(await getContactPoint(handle.db, ctx, team.contactPoint.id)).toMatchObject({ personId: null, organizationId: rooftop });
+    await erasePerson(handle.db, operator, nadia.personId);
+    expect(await getContactPoint(handle.db, ctx, own.contactPoint.id)).toMatchObject({ personId: null, permittedUses: [] });
+    expect((await getContactPoint(handle.db, ctx, own.contactPoint.id)).erasedAt).toBeInstanceOf(Date);
+    expect(await checkContact(handle.db, ctx, own.contactPoint.id, "email", "marketing")).toMatchObject({ allowed: false });
+    expect((await getContactPoint(handle.db, ctx, team.contactPoint.id)).erasedAt).toBeNull();
+  });
+
+  it("removes a queued candidate listed under a name an operator merged into the erased person", async () => {
+    const ctx = await dealerTenant();
+    const operator = asOperator(ctx);
+    const rooftop = await dealer(ctx, "Canyon Buick");
+    const elsewhere = await dealer(ctx, "Canyon GMC");
+    const page = "https://canyonbuick.example/staff";
+    const items = () => handle.db.select().from(schema.entityReviewItems).where(sql`${schema.entityReviewItems.tenantId} = ${ctx.tenantId}`);
+    // Another Bob Smithers works elsewhere, so a Bob Smithers listed here is queued without a link to Robert.
+    const other = stored(await staff(ctx, elsewhere, "https://canyongmc.example/staff", "Bob Smithers", "Sales Consultant"));
+    const queued = await staff(ctx, rooftop, page, "Bob Smithers", "Sales Consultant", undefined, day(1), day(2));
+    expect(queued).toMatchObject({ outcome: "review", matchedIds: [other.personId] });
+    const robert = stored(await staff(ctx, rooftop, page, "Robert Smithers", "General Manager", "rsmithers@canyonbuick.example", day(1), day(2)));
+    const nickname = await staff(ctx, rooftop, "https://canyonbuick.example/about", "Bob Smithers", "General Manager", "rsmithers@canyonbuick.example", day(3), day(4));
+    if (nickname.outcome !== "review" || queued.outcome !== "review") throw new Error("setup");
+    await resolvePersonReview(handle.db, operator, nickname.reviewItemId, { action: "merge", personId: robert.personId }, { now: day(4), registry });
+    await erasePerson(handle.db, operator, robert.personId);
+    // The queued Bob Smithers may be him, so the copy goes; the next crawl asks again.
+    expect((await items()).filter((row) => row.id === queued.reviewItemId)).toEqual([]);
+    expect(JSON.stringify(await items())).not.toMatch(/smithers/i);
+    expect(await getPerson(handle.db, ctx, other.personId)).toMatchObject({ fullName: "Bob Smithers" });
+  });
+
+  it("keeps no address in what it remembers of a rejected candidate", async () => {
+    const ctx = await dealerTenant();
+    const operator = asOperator(ctx);
+    const rooftop = await dealer(ctx, "Orchard Jeep");
+    const page = "https://orchardjeep.example/staff";
+    const erased = stored(await staff(ctx, rooftop, page, "Iris Delgado", "General Manager"));
+    await erasePerson(handle.db, operator, erased.personId);
+    const again = await staff(ctx, rooftop, page, "Iris Delgado", "General Manager", "iris@orchardjeep.example", day(2), day(3));
+    if (again.outcome !== "review") throw new Error(`setup: ${again.outcome}`);
+    await resolvePersonReview(handle.db, operator, again.reviewItemId, { action: "reject" }, { now: day(3), registry });
+    // The answer is about that name in that role there. Another address on the entry does not ask again, since
+    // nothing made from the first address was kept to tell the two apart.
+    const rejected = { outcome: "rejected", reviewItemId: again.reviewItemId };
+    expect(await staff(ctx, rooftop, page, "Iris Delgado", "General Manager", "iris@orchardjeep.example", day(4), day(5))).toEqual(rejected);
+    expect(await staff(ctx, rooftop, page, "Iris Delgado", "General Manager", "idelgado@orchardjeep.example", day(4), day(5))).toEqual(rejected);
+    expect(await staff(ctx, rooftop, page, "Iris Delgado", "General Manager", undefined, day(4), day(5))).toEqual(rejected);
+    // Another title is another question.
+    expect(await staff(ctx, rooftop, page, "Iris Delgado", "Dealer Principal", undefined, day(4), day(5))).toMatchObject({ outcome: "review" });
+    expect(await handle.db.select().from(schema.people).where(sql`${schema.people.tenantId} = ${ctx.tenantId}`)).toHaveLength(0);
+  });
+
+  it("refuses a score dated in the future", async () => {
+    const ctx = await dealerTenant();
+    const rooftop = await dealer(ctx, "Summit Ram");
+    const score = (computedAt: Date) => recordScore(handle.db, ctx, { entityType: "organization", entityId: rooftop, scorer: "fit", scorerVersion: "1", value: 0.5, confidence: 0.5, breakdown: {}, computedAt });
+    await expect(score(new Date(Date.now() + 24 * 60 * 60 * 1000))).rejects.toBeInstanceOf(ValidationError);
+    expect(await score(new Date(Date.now() - 60_000))).toMatchObject({ entityId: rooftop });
+  });
+});

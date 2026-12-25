@@ -2,8 +2,9 @@ import { actorSchema, actorLabel, type Actor } from "@marketing-agents/core";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database, Queryable, Transaction } from "../client";
 import { OperatorRequiredError } from "../errors";
-import { events, runToolFailures, toolStops } from "../schema";
-import { requireTenant, tenantContext, type TenantContext } from "../tenant-context";
+import { canonicalId } from "../ids";
+import { events, runs, runToolFailures, toolStops } from "../schema";
+import { refuse, requireTenant, tenantContext, type TenantContext } from "../tenant-context";
 import { recordEvent } from "./events";
 
 /**
@@ -38,15 +39,20 @@ export async function listToolStops(db: Queryable): Promise<ToolStopRow[]> {
   return db.select().from(toolStops).where(isNull(toolStops.clearedAt)).orderBy(asc(toolStops.openedAt));
 }
 
-/** Let a stopped tool run again, once its maximum cost is corrected. The console allows only admins to do this. */
-export async function clearToolStop(db: Database, actor: Actor, tool: string): Promise<boolean> {
+/**
+ * Let a stopped tool run again, once its maximum cost is corrected. The console allows only admins to do this.
+ * `stopId` names the stop the admin was shown: a form left open since an earlier stop then clears nothing,
+ * where the tool's name alone would clear a newer stop nobody has looked at.
+ */
+export async function clearToolStop(db: Database, actor: Actor, tool: string, options: { stopId?: string } = {}): Promise<boolean> {
   const who = actorSchema.parse(actor);
   if (who.kind !== "operator") throw new OperatorRequiredError("let a stopped tool run again");
+  const stopId = options.stopId === undefined ? undefined : canonicalId(options.stopId, "stopId");
   return db.transaction(async (tx) => {
     const [cleared] = await tx
       .update(toolStops)
       .set({ clearedBy: actorLabel(who), clearedAt: sql`now()` })
-      .where(and(eq(toolStops.tool, tool), isNull(toolStops.clearedAt)))
+      .where(and(eq(toolStops.tool, tool), isNull(toolStops.clearedAt), stopId ? eq(toolStops.id, stopId) : undefined))
       .returning();
     if (!cleared) return false;
     await recordEvent(tx, tenantContext(cleared.openedByTenantId, who), {
@@ -71,6 +77,9 @@ export async function recordToolOutcome(
 ): Promise<{ consecutiveFailures: number }> {
   requireTenant(ctx, "recordToolOutcome");
   const failed = input.error !== undefined;
+  // Another tenant's run, or none: refused and recorded before the write, not left to the foreign key.
+  const [run] = await db.select({ id: runs.id }).from(runs).where(and(eq(runs.tenantId, ctx.tenantId), eq(runs.id, input.runId)));
+  if (!run) return refuse(db, ctx, "run", input.runId, "recordToolOutcome");
   return db.transaction(async (tx) => {
     const key = and(eq(runToolFailures.tenantId, ctx.tenantId), eq(runToolFailures.runId, input.runId), eq(runToolFailures.tool, input.tool));
     await tx.insert(runToolFailures).values({ tenantId: ctx.tenantId, runId: input.runId, tool: input.tool }).onConflictDoNothing();

@@ -42,6 +42,18 @@ async function harborTenant(): Promise<{ ctx: TenantContext }> {
 
 describe("msf WI-03-T03: duplicate organizations merge and keep both sources", () => {
 
+  it("takes the website as the merge key when the domain field holds an email address", async () => {
+    const ctx = await makeTenant(handle);
+    const first = await writeOrganization(handle.db, ctx, {
+      fields: sourced("https://directory.example/cedar", { name: "Cedar Hall", domain: "info@cedarhall.example", website: "https://www.cedarhall.example/" }),
+    });
+    const second = await writeOrganization(handle.db, ctx, {
+      fields: sourced("https://www.cedarhall.example/about", { name: "Cedar Hall Events", website: "https://cedarhall.example/about" }),
+    });
+    expect(first.outcome).toBe("created");
+    expect(second).toEqual({ outcome: "merged", organizationId: (first as { organizationId: string }).organizationId });
+  });
+
   it("merges the same domain from two sources into one organization with both provenance entries", async () => {
     const ctx = await makeTenant(handle);
     const first = await writeOrganization(handle.db, ctx, {

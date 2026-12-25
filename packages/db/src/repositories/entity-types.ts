@@ -381,6 +381,9 @@ export async function applyEntityType(
   let moved = false;
   let lessPrecise = false;
   if (input.entityType && input.entityType !== key) {
+    // Held from before the ancestry is read: an approval takes the lock exclusively, so the versions that say
+    // how the two types stand are the ones the record is then checked against.
+    await lockEntityTypes(tx, ctx.tenantId, "shared");
     const relation = await typeRelation(tx, ctx, key, input.entityType, registry);
     if (relation === "more_specific" && input.specialize) {
       key = input.entityType;

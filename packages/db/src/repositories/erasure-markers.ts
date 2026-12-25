@@ -20,9 +20,15 @@ export const ERASED_NAME = "erased_name";
 const markerHash = (key: string, tenantId: string, organizationId: string | null, form: string) =>
   createHmac("sha256", key).update(["erased-person-marker:v1", tenantId, organizationId ?? "", form].join("\n")).digest("hex");
 
-/** What a rejected candidate who may be an erased person is filed under, in place of the key that names them. */
-export const erasedCandidateKey = (key: string, tenantId: string, candidate: string) =>
-  `erased:${createHmac("sha256", key).update(["erased-candidate-key:v1", tenantId, candidate].join("\n")).digest("hex")}`;
+/**
+ * What a rejected candidate who may be an erased person is filed under, in place of the key that names them:
+ * a keyed hash of the name, organization, title and generation the candidate was listed with. The key's other
+ * parts are the candidate's own addresses, and none of them goes into what is kept.
+ */
+export const erasedCandidateKey = (key: string, tenantId: string, candidateKey: string) => {
+  const listed = candidateKey.split("|").filter((part, index) => index < 3 || part.startsWith("generation:"));
+  return `erased:${createHmac("sha256", key).update(["erased-candidate-key:v2", tenantId, ...listed].join("\n")).digest("hex")}`;
+};
 
 const verified = new WeakMap<Database, Promise<string>>();
 

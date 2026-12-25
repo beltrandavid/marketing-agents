@@ -1,7 +1,6 @@
 import {
   entityTypeRegistry,
   isNameVariant,
-  isSharedMailbox,
   normalizePersonName,
   personGeneration,
   personMatchKey,
@@ -9,11 +8,11 @@ import {
   type EntityTypeRegistry,
   type SourcedField,
 } from "@marketing-agents/core";
-import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import type { Database, Transaction } from "../client";
 import { ValidationError, VersionConflictError } from "../errors";
 import { canonicalId } from "../ids";
-import { contactPoints, employmentObservations, employments, entityReviewItems, erasedPersonMarkers, events, fieldProvenance, people } from "../schema";
+import { contactPoints, employments, entityReviewItems, erasedPersonMarkers, events, fieldProvenance, people } from "../schema";
 import { createdBy, refuse, requireOperatorActor, requireTenant, type TenantContext } from "../tenant-context";
 import { insertRole, lockPeople, parseSource, type ObservationSource } from "./employments";
 import { ERASED_NAME, erasedCandidateKey, markersFor, namedLikeErased, verifiedErasureKey } from "./erasure-markers";
@@ -21,6 +20,7 @@ import {
   getOrganization,
   getPerson,
   insertContactPoint,
+  isOwnAddress,
   parseContactPoint,
   personNames,
   type ContactPointInput,
@@ -92,12 +92,40 @@ type Match =
   | { action: "merge"; personId: string; by: "address" | "name" }
   | { action: "review"; reason: string; matchedIds: string[] };
 
+const personal = isOwnAddress;
+
+type OwnPoint = { channel: string; normalizedValue: string };
+
+/** Where two addresses of one's own cannot both be one person's: any two emails, or two profiles on one network. */
+const ownAddressGroup = (point: OwnPoint) => {
+  if (point.channel !== "social") return point.channel;
+  try {
+    return `social:${new URL(point.normalizedValue).host}`;
+  } catch {
+    return "social:";
+  }
+};
+
 /**
- * An address only one person reads. A phone, a postal address, or a mailbox a team shares ("office@") proves
- * nothing on its own, since colleagues share those.
+ * Whether the candidate lists an address of its own where the stored person holds a different one: another
+ * email, or another profile on the same network. A profile on a network the person has none on is one more
+ * address of theirs.
  */
-const personal = (point: { channel: string; normalizedValue: string }) =>
-  point.channel === "social" || (point.channel === "email" && !isSharedMailbox(point.normalizedValue));
+function ownAddressConflict(held: OwnPoint[], listed: OwnPoint[]): boolean {
+  const mine = new Map<string, Set<string>>();
+  for (const point of held.filter(personal)) mine.set(ownAddressGroup(point), (mine.get(ownAddressGroup(point)) ?? new Set()).add(point.normalizedValue));
+  return listed.filter(personal).some((point) => {
+    const values = mine.get(ownAddressGroup(point));
+    return values !== undefined && !values.has(point.normalizedValue);
+  });
+}
+
+/** The addresses a stored person holds. */
+const pointsOf = (tx: Transaction, ctx: TenantContext, personId: string) =>
+  tx
+    .select({ channel: contactPoints.channel, normalizedValue: contactPoints.normalizedValue })
+    .from(contactPoints)
+    .where(and(eq(contactPoints.tenantId, ctx.tenantId), eq(contactPoints.personId, personId)));
 
 /**
  * What makes a later sighting the same candidate as an earlier one: the name, the organization and title it was
@@ -125,28 +153,30 @@ type HeldRole = { id: string; personId: string; titleKey: string };
 /**
  * Whether the same snapshot of the same page already listed this person under another title, and not under
  * this one: two entries of one name, so possibly two people (or one person listed twice), which the page alone
- * cannot settle. A role the person already holds under this title does not answer it: only an observation
- * from this snapshot does, which is the same entry written again. `roles` are the roles held at the
- * organization the candidate is listed at.
+ * cannot settle. A role the person already holds under this title does not answer it: only what this snapshot
+ * listed does, which is the same entry written again. The titles are read as the snapshot gave them, from each
+ * role's sourced titles, and not from the role's stored title: "General Manager" is stored on a role first
+ * seen as "GM" when the taxonomy says they are one, and the entry written again must still read as itself.
+ * `roles` are the roles held at the organization the candidate is listed at.
  */
 async function listedTwice(tx: Transaction, ctx: TenantContext, personId: string, role: ListedRole, roles: HeldRole[]): Promise<boolean> {
-  const titleKey = roleKey(role.title);
   const held = roles.filter((row) => row.personId === personId);
-  if (!held.some((row) => row.titleKey !== titleKey)) return false;
-  const seen = await tx
-    .selectDistinct({ employmentId: employmentObservations.employmentId })
-    .from(employmentObservations)
+  if (held.length === 0) return false;
+  const listed = await tx
+    .select({ value: fieldProvenance.value })
+    .from(fieldProvenance)
     .where(
       and(
-        eq(employmentObservations.tenantId, ctx.tenantId),
-        inArray(employmentObservations.employmentId, held.map((row) => row.id)),
-        eq(employmentObservations.kind, "listed"),
-        eq(employmentObservations.sourceUrl, role.source.sourceUrl),
-        eq(employmentObservations.snapshotHash, role.source.snapshotHash),
+        eq(fieldProvenance.tenantId, ctx.tenantId),
+        eq(fieldProvenance.entityType, "employment"),
+        inArray(fieldProvenance.entityId, held.map((row) => row.id)),
+        eq(fieldProvenance.field, "title"),
+        eq(fieldProvenance.sourceUrl, role.source.sourceUrl),
+        eq(fieldProvenance.snapshotHash, role.source.snapshotHash),
       ),
     );
-  const titles = new Set(seen.map((row) => held.find((heldRole) => heldRole.id === row.employmentId)!.titleKey));
-  return titles.size > 0 && !titles.has(titleKey);
+  const titles = new Set(listed.map((row) => (typeof row.value === "string" ? roleKey(row.value) : "")));
+  return titles.size > 0 && !titles.has(roleKey(role.title));
 }
 
 /**
@@ -196,14 +226,23 @@ async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candi
       const [personId, holder] = relevant[0]!;
       // A main line or team mailbox under the same name is the same person, unless this snapshot of the page
       // lists the name twice: colleagues share such an address, so it does not make two entries one person.
-      if (!holder.personal && candidate.role) {
-        const roles = await tx
-          .select({ id: employments.id, personId: employments.personId, titleKey: employments.titleKey })
-          .from(employments)
-          .where(
-            and(eq(employments.tenantId, ctx.tenantId), eq(employments.organizationId, candidate.role.organizationId), eq(employments.personId, personId)),
-          );
-        if (await listedTwice(tx, ctx, personId, candidate.role, roles)) return { action: "review", reason: "same_name_same_page", matchedIds: [personId] };
+      if (!holder.personal) {
+        // Nor does it settle who the candidate is when the entry carries an address of its own that differs
+        // from the person's, or lists the name at an organization the person has no role at: a group's main
+        // line is listed at every rooftop, and two people of one name can work at two of them.
+        if (ownAddressConflict(await pointsOf(tx, ctx, personId), candidate.points)) {
+          return { action: "review", reason: "contact_point_conflict", matchedIds: [personId] };
+        }
+        if (candidate.role) {
+          const roles = await tx
+            .select({ id: employments.id, personId: employments.personId, titleKey: employments.titleKey })
+            .from(employments)
+            .where(
+              and(eq(employments.tenantId, ctx.tenantId), eq(employments.organizationId, candidate.role.organizationId), eq(employments.personId, personId)),
+            );
+          if (roles.length === 0) return { action: "review", reason: "same_name_only", matchedIds: [personId] };
+          if (await listedTwice(tx, ctx, personId, candidate.role, roles)) return { action: "review", reason: "same_name_same_page", matchedIds: [personId] };
+        }
       }
       return { action: "merge", personId, by: holder.personal ? "address" : "name" };
     }
@@ -239,13 +278,9 @@ async function matchPerson(tx: Transaction, ctx: TenantContext, candidate: Candi
     const titled = [...new Set(roles.filter((role) => role.titleKey === titleKey && role.status !== "departed").map((role) => role.personId))];
     const personId = here.length === 1 ? here[0]! : titled.length === 1 ? titled[0]! : undefined;
     if (personId) {
-      const emails = await tx
-        .select({ channel: contactPoints.channel, normalizedValue: contactPoints.normalizedValue })
-        .from(contactPoints)
-        .where(and(eq(contactPoints.tenantId, ctx.tenantId), eq(contactPoints.personId, personId), eq(contactPoints.channel, "email")));
-      const otherEmail = emails.some(personal) && candidate.points.some((point) => point.channel === "email" && personal(point));
+      const otherAddress = ownAddressConflict(await pointsOf(tx, ctx, personId), candidate.points);
       const twice = await listedTwice(tx, ctx, personId, candidate.role, roles);
-      if (!otherEmail && !twice) return { action: "merge", personId, by: "name" };
+      if (!otherAddress && !twice) return { action: "merge", personId, by: "name" };
       if (twice) reason = "same_name_same_page";
     }
   }
@@ -350,8 +385,10 @@ export async function writePerson(
           and(
             eq(entityReviewItems.tenantId, ctx.tenantId),
             eq(entityReviewItems.entityType, "person"),
-            // A rejected candidate who may be an erased person is kept under a hash of its key, not the key.
-            inArray(entityReviewItems.candidateKey, [key, erasedCandidateKey(markerKey, ctx.tenantId, key)]),
+            // A rejected candidate who may be an erased person is kept under a hash of the name, organization
+            // and title it was listed under, not under its key. With no organization the hash would stand for
+            // the name alone across the tenant, so that answer is not carried over and the question is asked again.
+            inArray(entityReviewItems.candidateKey, candidate.role ? [key, erasedCandidateKey(markerKey, ctx.tenantId, key)] : [key]),
           ),
         )
         .orderBy(desc(entityReviewItems.createdAt), desc(entityReviewItems.id))
@@ -449,7 +486,8 @@ export async function resolvePersonReview(
     }
     const status = decision.action === "merge" ? "merged" : decision.action === "create" ? "created" : "rejected";
     // Rejecting a candidate who may be an erased person says they are that person, or nobody to keep. The copy
-    // of their name and addresses goes, and the answer is kept under a hash of the key so it still holds.
+    // of their name and addresses goes, and the answer is kept under a hash of the name, organization and title
+    // so it still holds. No address goes into that hash (REQ-026 keeps none, hashed or not).
     const redacted =
       status === "rejected" && current.reason === ERASED_NAME && current.candidateKey
         ? { candidate: { erased: true }, candidateKey: erasedCandidateKey(markerKey, ctx.tenantId, current.candidateKey) }
@@ -539,6 +577,31 @@ export async function erasePerson(db: Database, ctx: TenantContext, personId: st
       const places = [...roles.map((role) => role.organizationId), ...(person.organizationId ? [person.organizationId] : [])];
       const markers = markersFor(markerKey, ctx.tenantId, names, places);
       if (markers.length > 0) await tx.insert(erasedPersonMarkers).values(markers).onConflictDoNothing();
+      // `erase_person` removes queued candidates listed under the person's current name, since one may have
+      // been queued before they were stored. It does not know the other names, so those go here, by the same
+      // rule: an open or rejected item whose candidate has that name or a shortened or longer form of it.
+      const current = normalizePersonName(person.fullName);
+      const others = names.filter((name) => normalizePersonName(name) !== current);
+      if (others.length > 0) {
+        const queued = await tx
+          .select({ id: entityReviewItems.id, candidateKey: entityReviewItems.candidateKey })
+          .from(entityReviewItems)
+          .where(
+            and(
+              eq(entityReviewItems.tenantId, ctx.tenantId),
+              eq(entityReviewItems.entityType, "person"),
+              inArray(entityReviewItems.status, ["open", "rejected"]),
+              isNotNull(entityReviewItems.candidateKey),
+            ),
+          );
+        const theirs = queued.filter((item) => {
+          const listed = item.candidateKey!.split("|")[0]!;
+          return others.some((name) => normalizePersonName(name) === listed || isNameVariant(name, listed));
+        });
+        if (theirs.length > 0) {
+          await tx.delete(entityReviewItems).where(and(eq(entityReviewItems.tenantId, ctx.tenantId), inArray(entityReviewItems.id, theirs.map((item) => item.id))));
+        }
+      }
     }
     const result = await tx.execute<{ erased: ErasureResult | null }>(
       sql`SELECT erase_person(${ctx.tenantId}::uuid, ${personId}::uuid, ${createdBy(ctx)}) AS erased`,

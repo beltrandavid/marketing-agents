@@ -159,6 +159,15 @@ describe("msf WI-04-T03: a run stops cleanly at its cost cap", () => {
 });
 
 describe("msf WI-04-T03: failure handling", () => {
+  it("refuses to register a tool whose maximum the ledger cannot record", () => {
+    const tiny = (maxUsd: number) => () =>
+      registerBillableTool({ name: `fake.tiny-${Math.round(maxUsd * 1e7)}`, category: "model", maxUsd, call: async () => ({ output: null, costUsd: 0 }) });
+    // Both would be reserved as 0.0001 or 0.0002, and a call costing up to that would not read as an overrun.
+    expect(tiny(0.00001)).toThrow(/0\.0001/);
+    expect(tiny(0.00015)).toThrow(/0\.0001/);
+    expect(tiny(0.0001)).not.toThrow();
+  });
+
   it("halts the run when a call costs more than its stated maximum, recording the full cost", async () => {
     const ctx = await makeTenant(handle);
     const run = await newRun(ctx);

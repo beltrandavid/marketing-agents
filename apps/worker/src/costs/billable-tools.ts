@@ -1,4 +1,4 @@
-import type { CostCategory } from "@marketing-agents/db";
+import { capUnits, chargeUnits, type CostCategory } from "@marketing-agents/db";
 
 /**
  * A billable tool: one call to a model, a data vendor, or a sending provider. Workflows refer to
@@ -29,6 +29,12 @@ const registry = new Map<string, BillableTool>();
 export function registerBillableTool<Input, Output>(tool: BillableTool<Input, Output>): void {
   if (!/^[a-z][a-z0-9_.-]*$/.test(tool.name)) throw new Error(`Invalid tool name: ${tool.name}`);
   if (!(tool.maxUsd >= 0)) throw new Error(`Tool ${tool.name} needs a non-negative maximum cost`);
+  // The ledger counts in ten-thousandths of a dollar and rounds a reservation up. A maximum finer than that
+  // would be reserved as more than was declared, and a call costing up to the rounded amount would not read
+  // as an overrun.
+  if (chargeUnits(tool.maxUsd) !== capUnits(tool.maxUsd)) {
+    throw new Error(`Tool ${tool.name} needs a maximum cost in whole steps of $0.0001, the finest amount the ledger records`);
+  }
   // A second registration would silently replace the maximum cost that calls reserve.
   if (registry.has(tool.name)) throw new Error(`A billable tool named ${tool.name} is already registered`);
   registry.set(tool.name, tool as BillableTool);

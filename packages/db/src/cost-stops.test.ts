@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DatabaseHandle } from "./client";
-import { OperatorRequiredError, ValidationError } from "./errors";
+import { AccessRefusedError, OperatorRequiredError, ValidationError } from "./errors";
 import { recordConsent } from "./repositories/consent";
 import { approveContract, saveContract } from "./repositories/contracts";
 import { callGate, DEFAULT_TENANT_MONTHLY_CAP_USD, finishRun, getRun, MAX_RUN_CAP_USD, monthlyCostSummary, reserveCost, settleCost, startRun } from "./repositories/costs";
@@ -61,7 +61,9 @@ describe("msf WI-24-T01: a call that costs more than its maximum stops the tool 
     // The other tenant's call that was reserved but not yet made does not start, and no new one is reserved.
     expect(await callGate(handle.db, second, { runId: runB.id, tool })).toEqual({ open: false, scope: "tool_stopped" });
     expect(await reserveCost(handle.db, second, call(runB.id, tool, "next"))).toMatchObject({ ok: false, scope: "tool_stopped" });
-    expect(await reserveCost(handle.db, first, call(runA.id, tool, "again"))).toMatchObject({ ok: false, scope: "tool_stopped" });
+    // The run whose call overran is halted with it, so it starts nothing more; a new run of that tenant meets the stop.
+    expect(await reserveCost(handle.db, first, call(runA.id, tool, "again"))).toMatchObject({ ok: false, scope: "run_not_running" });
+    expect(await reserveCost(handle.db, first, call((await newRun(first)).id, tool, "again-new-run"))).toMatchObject({ ok: false, scope: "tool_stopped" });
     expect((await listEvents(handle.db, second, { type: "cost.refused", runId: runB.id }))[0]!.payload).toMatchObject({ scope: "tool_stopped", tool });
     // Other tools carry on, and a settlement within the maximum stops nothing.
     const fine = await reserveCost(handle.db, second, call(runB.id, other, "fine"));
@@ -76,7 +78,8 @@ describe("msf WI-24-T01: a call that costs more than its maximum stops the tool 
     await expect(clearToolStop(handle.db, testAgent, tool)).rejects.toBeInstanceOf(OperatorRequiredError);
     expect(await clearToolStop(handle.db, testOperator, tool)).toBe(true);
     expect(await clearToolStop(handle.db, testOperator, tool)).toBe(false);
-    expect(await reserveCost(handle.db, second, call(runB.id, tool, "after"))).toMatchObject({ ok: true });
+    expect(await reserveCost(handle.db, second, call(runB.id, tool, "after"))).toMatchObject({ ok: false, scope: "run_not_running" });
+    expect(await reserveCost(handle.db, second, call((await newRun(second)).id, tool, "after-new-run"))).toMatchObject({ ok: true });
     expect(await listEvents(handle.db, first, { type: "tool.resumed" })).toHaveLength(1);
   });
 
@@ -95,6 +98,45 @@ describe("msf WI-24-T01: a call that costs more than its maximum stops the tool 
     if (!next.ok) throw new Error("setup");
     expect(await settleCost(handle.db, ctx, next.reservationId, 0.3001)).toEqual({ overrunUsd: "0.0001" });
     expect(await clearToolStop(handle.db, testOperator, tool)).toBe(true);
+  });
+});
+
+describe("msf WI-24-T01: a call that costs more than its maximum stops the tool for every tenant", () => {
+  const overrun = async (ctx: TenantContext, tool: string) => {
+    const run = await newRun(ctx);
+    const reserved = await reserveCost(handle.db, ctx, call(run.id, tool, `over-${randomUUID()}`));
+    if (!reserved.ok) throw new Error(`setup: ${reserved.scope}`);
+    expect((await settleCost(handle.db, ctx, reserved.reservationId, 0.5)).overrunUsd).toBe("0.4000");
+    return run;
+  };
+
+  it("halts the run in the transaction that records the overrun", async () => {
+    const ctx = await makeTenant(handle);
+    const tool = uniqueTool();
+    const run = await overrun(ctx, tool);
+    // The workflow's own halt comes in a later step. Another workflow sharing the run must not start a call before it.
+    expect(await getRun(handle.db, ctx, run.id)).toMatchObject({ status: "halted", stopReason: "cost_overrun" });
+    expect(await reserveCost(handle.db, ctx, call(run.id, uniqueTool(), `next-${randomUUID()}`))).toMatchObject({ ok: false, scope: "run_not_running" });
+    const halts = async () => (await listEvents(handle.db, ctx, { type: "run.halted", subjectId: run.id })).length;
+    expect(await halts()).toBe(1);
+    await finishRun(handle.db, ctx, run.id, "halted", "cost_overrun");
+    expect(await halts()).toBe(1);
+    await clearToolStop(handle.db, testOperator, tool);
+  });
+
+  it("clears only the stop an admin was shown", async () => {
+    const ctx = await makeTenant(handle);
+    const tool = uniqueTool();
+    const shown = async () => (await listToolStops(handle.db)).find((stop) => stop.tool === tool)!;
+    await overrun(ctx, tool);
+    const first = await shown();
+    expect(await clearToolStop(handle.db, testOperator, tool, { stopId: first.id })).toBe(true);
+    // A later overrun stops the tool again. A form still showing the first stop must not clear the new one.
+    await overrun(ctx, tool);
+    expect(await clearToolStop(handle.db, testOperator, tool, { stopId: first.id })).toBe(false);
+    expect(await isToolStopped(handle.db, tool)).toBe(true);
+    expect(await clearToolStop(handle.db, testOperator, tool, { stopId: (await shown()).id })).toBe(true);
+    expect(await isToolStopped(handle.db, tool)).toBe(false);
   });
 });
 
@@ -123,6 +165,18 @@ describe("msf WI-24-T02: consecutive failures are counted per run, across workfl
     const next = await newRun(ctx);
     expect(await recordToolOutcome(handle.db, ctx, { runId: next.id, tool: "test.flaky", callId: "wf-a:0", index: 0, error: "timeout" })).toEqual({ consecutiveFailures: 1 });
     await expect(recordToolOutcome(handle.db, await makeTenant(handle), { runId: run.id, tool: "test.flaky", callId: "x:0", index: 0, error: "timeout" })).rejects.toThrow();
+  });
+});
+
+describe("msf WI-24-T02: consecutive failures are counted per run, across workflows", () => {
+  it("refuses another tenant's run before it counts anything", async () => {
+    const ctx = await makeTenant(handle);
+    const other = await makeTenant(handle);
+    const run = await newRun(other);
+    const outcome = () => recordToolOutcome(handle.db, ctx, { runId: run.id, tool: uniqueTool(), callId: randomUUID(), index: 0, error: "boom" });
+    await expect(outcome()).rejects.toBeInstanceOf(AccessRefusedError);
+    expect((await listEvents(handle.db, ctx, { type: "access.refused" })).length).toBeGreaterThan(0);
+    await expect(recordToolOutcome(handle.db, ctx, { runId: randomUUID(), tool: uniqueTool(), callId: randomUUID(), index: 0 })).rejects.toBeInstanceOf(AccessRefusedError);
   });
 });
 

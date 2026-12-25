@@ -113,11 +113,15 @@ describe("msf WI-21-T08: migrations and erasure work for database roles that are
     const { operator, personId, pointId } = await personWithEvidence(owner, "plainowner");
     expect(await erasePerson(owner.db, operator, personId)).toMatchObject({ contactPoints: 1, roles: 1 });
     expect(await evidenceOf(owner, pointId)).toEqual([{ erased: true }]);
-    // The marker does not outlive the erasure: the owner's next statement on that connection is refused again.
+    // The marker does not outlive the erasure: the owner's next statement in the same transaction is refused
+    // again. The person erased here exists, because the function returns before it sets the marker for one who
+    // does not, and the check would then pass whatever the function left behind.
+    const second = await personWithEvidence(owner, "plainowner2");
     const after = await owner.db
       .transaction(async (tx) => {
-        await tx.execute(sql`SELECT erase_person(${operator.tenantId}::uuid, ${randomUUID()}::uuid, 'operator:test')`);
-        await tx.execute(sql`DELETE FROM field_provenance WHERE tenant_id = ${operator.tenantId}`);
+        const erased = await tx.execute<{ erased: unknown }>(sql`SELECT erase_person(${second.operator.tenantId}::uuid, ${second.personId}::uuid, 'operator:test') AS erased`);
+        expect(erased.rows[0]!.erased).not.toBeNull();
+        await tx.execute(sql`DELETE FROM field_provenance WHERE tenant_id = ${second.operator.tenantId}`);
       })
       .then(
         () => "accepted",
